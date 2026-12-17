@@ -4,7 +4,7 @@ import { acompanhamentosPadrao, agruparCompras, emLista, porId, resumoDaRefeicao
 
 const rec = (id: number, nome: string, extra: Partial<Receita> = {}): Receita => ({
   id, nome, tipo: 'prato', refeicao: 'almoco', lactose: 'sem', congela: 'sim', congelaNota: null, prazoMeses: 2,
-  finalizacao: 'Micro-ondas', favorita: false, papel: null, arquivada: false, passos: [],
+  finalizacao: 'Micro-ondas', favorita: false, papel: null, arquivada: false, nova: false, fonte: null, passos: [],
   itens: [{ ingredienteId: id * 10, nome: nome.split(' ')[0]!, lactose: 'sem', secao: 'mercearia', bloqueado: false, quantidade: 1, unidade: 'g' }],
   ...extra,
 });

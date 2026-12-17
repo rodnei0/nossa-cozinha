@@ -7,8 +7,8 @@
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { EQUIPAMENTOS, PAPEIS } from '../../comum/tipos.js';
-import { PREPARO } from '../src/dados/preparo.js';
-import { RECEITAS } from '../src/dados/receitas.js';
+import { PREPARO, type PreparoDaSemente } from '../src/dados/preparo.js';
+import { RECEITAS, type ReceitaDaSemente } from '../src/dados/receitas.js';
 
 const q = (v: string | number | boolean | null | undefined): string => {
   if (v === null || v === undefined) return 'NULL';
@@ -17,13 +17,17 @@ const q = (v: string | number | boolean | null | undefined): string => {
   return `'${v.replace(/'/g, "''")}'`;
 };
 
-export function sqlDoPreparo(): string {
-  const linhas: string[] = ['-- Gerado por worker/scripts/preparo-sql.ts. Não editar à mão.'];
-  const chaves = new Set(RECEITAS.map((r) => r.chave));
-  for (const c of Object.keys(PREPARO)) if (!chaves.has(c)) throw new Error(`Preparo de "${c}": receita não existe.`);
+export function sqlDoPreparo(
+  receitas: ReceitaDaSemente[] = RECEITAS,
+  preparo: Record<string, PreparoDaSemente> = PREPARO,
+  cabecalho = '-- Gerado por worker/scripts/preparo-sql.ts. Não editar à mão.',
+): string {
+  const linhas: string[] = [cabecalho];
+  const chaves = new Set(receitas.map((r) => r.chave));
+  for (const c of Object.keys(preparo)) if (!chaves.has(c)) throw new Error(`Preparo de "${c}": receita não existe.`);
 
-  for (const r of RECEITAS) {
-    const p = PREPARO[r.chave];
+  for (const r of receitas) {
+    const p = preparo[r.chave];
     if (!p) throw new Error(`Receita "${r.chave}" sem preparo.`);
     const doPreparo = Object.keys(p.itens).sort().join(',');
     if (doPreparo !== [...r.itens].sort().join(',')) throw new Error(`Receita "${r.chave}": ingredientes do preparo não batem com os da receita.`);

@@ -100,6 +100,10 @@ export interface Receita {
   /** Só nas bases: carboidrato, leguminosa, proteína ou legume. */
   papel: Papel | null;
   arquivada: boolean;
+  /** Ainda não feita: fica em "Para experimentar" e fora das sugestões. */
+  nova: boolean;
+  /** Link de onde veio (vídeo, post, blog). */
+  fonte: string | null;
   itens: ItemDaReceita[];
   passos: Passo[];
 }
@@ -116,6 +120,9 @@ export interface ReceitaNova {
   finalizacao: string;
   favorita: boolean;
   papel: Papel | null;
+  /** Só vale ao criar: receita para experimentar. Depois, muda por "Já fiz". */
+  nova?: boolean;
+  fonte?: string | null;
   itens: { ingredienteId: number; quantidade: number | null; unidade: string | null }[];
   /** null = manter os passos que já existem. */
   passos: Passo[] | null;

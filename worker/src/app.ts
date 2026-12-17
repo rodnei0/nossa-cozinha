@@ -3,7 +3,7 @@ import { Hono } from 'hono';
 import type { Eu } from '../../comum/tipos.js';
 import { quemPede, type Ambiente, type Morador } from './acesso.js';
 import {
-  Invalido, arquivarReceita, bloquearIngrediente, criarIngrediente, criarReceita, favoritarReceita, lerIngrediente,
+  Invalido, arquivarReceita, bloquearIngrediente, criarIngrediente, criarReceita, favoritarReceita, marcarFeita, lerIngrediente,
   lerReceita, lerReceitaNova, listarIngredientes, listarReceitas, mudarIngrediente, mudarReceita,
 } from './cardapio.js';
 import { conectar, type Db } from './db/index.js';
@@ -114,6 +114,12 @@ app.patch('/receitas/:id/favorita', async (c) => {
   const favorita = ((await corpo(c)) as { favorita?: unknown } | null)?.favorita;
   if (typeof favorita !== 'boolean') return c.json({ erro: 'Diga se é favorita.' }, 400);
   if (!id || !(await favoritarReceita(c.var.db, id, favorita))) return c.json({ erro: 'Receita não encontrada.' }, 404);
+  return c.body(null, 204);
+});
+
+app.patch('/receitas/:id/feita', async (c) => {
+  const id = idDe(c.req.param('id'));
+  if (!id || !(await marcarFeita(c.var.db, id))) return c.json({ erro: 'Receita não encontrada.' }, 404);
   return c.body(null, 204);
 });
 

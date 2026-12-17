@@ -35,9 +35,9 @@ async function app() {
 }
 
 describe('preparo das receitas', () => {
-  it('as 32 receitas têm quantidade em todos os ingredientes, passos e papel nas bases', async () => {
+  it('as 61 receitas ativas (37 do dia a dia e 24 para experimentar) têm quantidade em todos os ingredientes, passos e papel nas bases', async () => {
     const { receitas } = await app();
-    expect(receitas).toHaveLength(32);
+    expect(receitas).toHaveLength(61);
     for (const r of receitas) {
       expect(r.itens.every((i) => i.quantidade !== null && i.unidade !== null), r.nome).toBe(true);
       expect(r.passos.length, r.nome).toBeGreaterThan(0);
@@ -97,7 +97,7 @@ describe('semana', () => {
   it('monta, aprova e gera a lista de compras somada', async () => {
     const { pede, semanaCompleta, r } = await app();
     await semanaCompleta();
-    expect((await pede(`/semanas/${SEG}/doce`, 'PUT', { receitaId: r('Bolo de banana') })).status).toBe(200);
+    expect((await pede(`/semanas/${SEG}/doce`, 'PUT', { receitaId: r('Cookie') })).status).toBe(200);
     const aprovada = await pede(`/semanas/${SEG}/aprovar`, 'POST');
     expect(aprovada.status).toBe(200);
     expect(aprovada.dados.status).toBe('aprovada');
@@ -112,7 +112,7 @@ describe('semana', () => {
     expect(item('Requeijão zero lactose')).toBeTruthy();
     // Muçarela da pizza ("contém") é a comum.
     expect(item('Muçarela')).toBeTruthy();
-    expect(item('Banana')!.quantidade).toBe(3); // 0,3 × 10 porções
+    expect(item('Chocolate meio amargo zero lactose')!.quantidade).toBe(100); // 10 g × 10 porções do cookie
     expect(lista.every((i) => !i.avulso)).toBe(true);
   });
 
@@ -145,7 +145,7 @@ describe('semana', () => {
 
   it('a mesma proteína não passa de 3 refeições', async () => {
     const { poe, r } = await app();
-    for (const [d, nome] of [[1, 'Hambúrguer'], [2, 'Wrap'], [3, 'Panqueca']] as const) {
+    for (const [d, nome] of [[1, 'Hambúrguer'], [2, 'Wrap'], [3, 'Esfiha']] as const) {
       expect((await poe({ dia: d, momento: 'janta', receitaId: r(nome) })).status).toBe(200);
     }
     const quarta = await poe({ dia: 4, momento: 'janta', receitaId: r('Esfiha') });
@@ -168,7 +168,7 @@ describe('semana', () => {
     await semanaCompleta();
     const ings = (await pede('/ingredientes')).dados as Ingrediente[];
     await pede(`/ingredientes/${ings.find((i) => i.nome === 'Pepino')!.id}/bloqueio`, 'PATCH', { bloqueado: true });
-    expect((await poe({ dia: 1, momento: 'janta', receitaId: r('Panqueca') })).status).toBe(200);
+    expect((await poe({ dia: 1, momento: 'janta', receitaId: r('Esfiha') })).status).toBe(200);
     const a = await pede(`/semanas/${SEG}/aprovar`, 'POST');
     expect(a.status).toBe(400);
     expect(a.dados.erro).toContain('Pepino');
@@ -185,7 +185,7 @@ describe('semana', () => {
     const { pede, poe, semanaCompleta, r } = await app();
     await semanaCompleta();
     await pede(`/semanas/${SEG}/aprovar`, 'POST');
-    expect((await poe({ dia: 1, momento: 'janta', receitaId: r('Panqueca') })).status).toBe(400);
+    expect((await poe({ dia: 1, momento: 'janta', receitaId: r('Esfiha') })).status).toBe(400);
 
     let lista = (await pede(`/semanas/${SEG}/compras`)).dados as ItemDeCompra[];
     const arroz = lista.find((i) => i.nome === 'Arroz')!;
@@ -195,7 +195,7 @@ describe('semana', () => {
     expect(avulso.dados).toMatchObject({ nome: 'Detergente', avulso: true, secao: 'outros', loja: 'atacarejo' });
 
     expect((await pede(`/semanas/${SEG}/reabrir`, 'POST')).dados.status).toBe('rascunho');
-    expect((await poe({ dia: 1, momento: 'janta', receitaId: r('Panqueca') })).status).toBe(200);
+    expect((await poe({ dia: 1, momento: 'janta', receitaId: r('Esfiha') })).status).toBe(200);
     await pede(`/semanas/${SEG}/aprovar`, 'POST');
     lista = (await pede(`/semanas/${SEG}/compras`)).dados as ItemDeCompra[];
     expect(lista.find((i) => i.nome === 'Arroz')!.comprado).toBe(true);

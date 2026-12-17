@@ -7,6 +7,7 @@ import {
 import { ErroDaApi, api } from '../api.js';
 import { esquece, ingredientes, receitas } from '../estado.js';
 import { html, icone } from '../html.js';
+import { ingredientesNovos, nomeDaFonte } from '../receitas-abas.js';
 import { etiquetaLactose, mostraErro, opcoes, pontoLactose } from './comum.js';
 
 async function buscaReceita(id: number): Promise<Receita> {
@@ -26,13 +27,21 @@ function textoDoCongelamento(r: Receita): string {
 
 export async function telaReceita(alvo: HTMLElement, [id]: string[]): Promise<void> {
   const r = await buscaReceita(Number(id));
+  const novos = r.nova ? ingredientesNovos(r, await receitas()) : new Set<number>();
   alvo.innerHTML = html`
-    <a class="botao claro" href="#/receitas" style="align-self:flex-start;min-height:40px">${icone('voltar', 18)}Receitas</a>
+    <a class="botao claro" href="${r.nova ? '#/experimentar' : '#/receitas'}" style="align-self:flex-start;min-height:40px">${icone('voltar', 18)}${r.nova ? 'Para experimentar' : 'Receitas'}</a>
     <header class="topo">
       <div><p class="sobre">${NOMES_TIPO[r.tipo]} · ${NOMES_REFEICAO[r.refeicao]}</p><h1>${r.nome}</h1></div>
       <button class="icone-botao" id="favorita" aria-pressed="${r.favorita}" aria-label="${r.favorita ? 'Tirar das favoritas' : 'Marcar como favorita'}">${icone('estrela', 24, r.favorita)}</button>
     </header>
     <div class="acoes" style="gap:6px">${etiquetaLactose(r.lactose)}<span class="etiqueta neutra">${NOMES_CONGELA[r.congela]}</span></div>
+    ${r.nova ? html`<section class="cartao destaque">
+      <p style="font-size:14px;line-height:1.5"><strong>Para experimentar.</strong> Ainda não entra nas sugestões. Fez e gostou? Marque aqui.</p>
+      <div class="acoes" style="align-items:center">
+        <button class="botao" id="feita">Já fiz</button>
+        ${r.fonte ? html`<a class="botao claro" href="${r.fonte}" target="_blank" rel="noopener noreferrer">Ver em ${nomeDaFonte(r.fonte)}</a>` : ''}
+      </div>
+    </section>` : r.fonte ? html`<p class="sobre"><a href="${r.fonte}" target="_blank" rel="noopener noreferrer">Receita original em ${nomeDaFonte(r.fonte)}</a></p>` : ''}
     <section class="cartao">
       <h2 class="secao" style="margin:0">Congelar e servir</h2>
       <p style="font-size:14px;line-height:1.5">${textoDoCongelamento(r)}</p>
@@ -40,7 +49,7 @@ export async function telaReceita(alvo: HTMLElement, [id]: string[]): Promise<vo
     </section>
     ${r.papel ? html`<p class="sobre">Base do almoço · ${NOMES_PAPEL[r.papel]}</p>` : ''}
     <h2 class="secao">Ingredientes <span style="text-transform:none;letter-spacing:0;font-weight:600">· por porção</span></h2>
-    <div class="lista">${r.itens.map((i) => html`<div class="item">${pontoLactose(i.lactose)}<span class="nome">${i.nome}</span>${i.lactose === 'troca' && r.lactose !== 'contem' ? html`<span class="etiqueta troca">zero lactose</span>` : ''}<span class="qtd-receita">${formataQuantidade(i.quantidade, i.unidade)}</span></div>`)}</div>
+    <div class="lista">${r.itens.map((i) => html`<div class="item">${pontoLactose(i.lactose)}<span class="nome">${i.nome}</span>${novos.has(i.ingredienteId) ? html`<span class="etiqueta neutra">novo</span>` : ''}${i.lactose === 'troca' && r.lactose !== 'contem' ? html`<span class="etiqueta troca">zero lactose</span>` : ''}<span class="qtd-receita">${formataQuantidade(i.quantidade, i.unidade)}</span></div>`)}</div>
     <p class="sobre" style="font-weight:500">Uma porção é uma pessoa numa refeição. A lista de compras multiplica pelas refeições da semana.</p>
     <h2 class="secao">Modo de preparo</h2>
     ${r.passos.length
@@ -60,6 +69,14 @@ export async function telaReceita(alvo: HTMLElement, [id]: string[]): Promise<vo
     b.setAttribute('aria-pressed', String(r.favorita));
     b.innerHTML = icone('estrela', 24, r.favorita).texto;
     try { await api(`/receitas/${r.id}/favorita`, 'PATCH', { favorita: r.favorita }); } catch (e) { mostraErro(erro, (e as Error).message); }
+  });
+  alvo.querySelector('#feita')?.addEventListener('click', async (ev) => {
+    (ev.currentTarget as HTMLButtonElement).disabled = true;
+    try {
+      await api(`/receitas/${r.id}/feita`, 'PATCH');
+      esquece('receitas');
+      await telaReceita(alvo, [String(r.id)]);
+    } catch (e) { mostraErro(erro, (e as Error).message); }
   });
   alvo.querySelector('#arquivar')!.addEventListener('click', async () => {
     if (!confirm(`Arquivar "${r.nome}"? Ela sai da lista de receitas.`)) return;

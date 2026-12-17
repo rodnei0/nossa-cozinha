@@ -77,16 +77,20 @@ describe('acesso', () => {
 });
 
 describe('semente', () => {
-  it('traz as 32 receitas e bloqueia fígado e beterraba', async () => {
+  it('traz 37 receitas do dia a dia e 24 para experimentar, e bloqueia fígado e beterraba', async () => {
     const { pede } = await app();
     const receitas = (await pede('/receitas')).dados as Receita[];
-    expect(receitas).toHaveLength(32);
+    expect(receitas.filter((r) => !r.nova)).toHaveLength(37);
+    const novas = receitas.filter((r) => r.nova);
+    expect(novas).toHaveLength(24);
+    expect(novas.every((r) => r.fonte?.startsWith('https://'))).toBe(true);
+    expect(receitas.filter((r) => !r.nova).every((r) => r.fonte === null)).toBe(true);
     const ings = (await pede('/ingredientes')).dados as Ingrediente[];
-    expect(ings).toHaveLength(55);
+    expect(ings).toHaveLength(95);
     expect(ings.filter((i) => i.bloqueado).map((i) => i.nome).sort()).toEqual(['Beterraba', 'Fígado']);
     const bloqueados = new Set(ings.filter((i) => i.bloqueado).map((i) => i.id));
     expect(receitas.flatMap((r) => r.itens).some((i) => bloqueados.has(i.ingredienteId))).toBe(false);
-    expect(receitas.filter((r) => r.lactose === 'contem').map((r) => r.nome)).toEqual(['Pizza caseira']);
+    expect(receitas.filter((r) => r.lactose === 'contem' && !r.nova).map((r) => r.nome)).toEqual(['Pizza caseira']);
     const strogonoff = receitas.find((r) => r.nome === 'Strogonoff de frango')!;
     expect(strogonoff.itens.map((i) => i.nome).slice(0, 2)).toEqual(['Peito de frango', 'Creme de leite']);
   });
@@ -97,12 +101,29 @@ describe('semente', () => {
     await pede(`/receitas/${primeira!.id}`, 'DELETE');
     const sql = readFileSync(fileURLToPath(new URL('../drizzle/0001_semente.sql', import.meta.url).href), 'utf8');
     await db.batch(sql.split(/;\s*\n/).map((c) => c.replace(/^--.*$/gm, '').trim()).filter(Boolean).map((c) => db.prepare(c)));
-    expect(((await pede('/receitas')).dados as Receita[])).toHaveLength(31);
-    expect(((await pede('/ingredientes')).dados as Ingrediente[])).toHaveLength(55);
+    expect(((await pede('/receitas')).dados as Receita[])).toHaveLength(60);
+    expect(((await pede('/ingredientes')).dados as Ingrediente[])).toHaveLength(95);
   });
 });
 
 describe('receitas', () => {
+  it('para experimentar: "Já fiz" leva para o dia a dia; a fonte só aceita link e fica ao editar', async () => {
+    const { pede } = await app();
+    const ings = (await pede('/ingredientes')).dados as Ingrediente[];
+    const ruim = await pede('/receitas', 'POST', { ...receitaCom(ings, ['Arroz']), nova: true, fonte: 'javascript:alert(1)' });
+    expect(ruim.status).toBe(400);
+    const criada = await pede('/receitas', 'POST', { ...receitaCom(ings, ['Arroz', 'Cebola']), nova: true, fonte: 'https://www.youtube.com/watch?v=abc' });
+    expect(criada.status).toBe(201);
+    expect(criada.dados).toMatchObject({ nova: true, fonte: 'https://www.youtube.com/watch?v=abc' });
+    const id = (criada.dados as Receita).id;
+    // Editar pela tela (sem mandar fonte nem nova) não apaga a fonte nem tira de "Para experimentar".
+    const mudada = await pede(`/receitas/${id}`, 'PUT', receitaCom(ings, ['Arroz'], { nome: 'Arroz novo' }));
+    expect(mudada.dados).toMatchObject({ nome: 'Arroz novo', nova: true, fonte: 'https://www.youtube.com/watch?v=abc' });
+    expect((await pede(`/receitas/${id}/feita`, 'PATCH')).status).toBe(204);
+    expect((await pede(`/receitas/${id}`)).dados).toMatchObject({ nova: false });
+    expect((await pede('/receitas/999999/feita', 'PATCH')).status).toBe(404);
+  });
+
   it('cria, muda, favorita e arquiva', async () => {
     const { pede } = await app();
     const ings = (await pede('/ingredientes')).dados as Ingrediente[];
@@ -167,9 +188,9 @@ describe('receitas', () => {
 describe('ingredientes', () => {
   it('cria sem duplicar nome (ignorando acento e caixa)', async () => {
     const { pede } = await app();
-    const novo = { nome: 'Mandioca', secao: 'hortifruti', loja: 'supermercado', lactose: 'sem' };
+    const novo = { nome: 'Jiló', secao: 'hortifruti', loja: 'supermercado', lactose: 'sem' };
     expect((await pede('/ingredientes', 'POST', novo)).status).toBe(201);
-    expect((await pede('/ingredientes', 'POST', { ...novo, nome: 'MANDIÓCA' })).status).toBe(400);
+    expect((await pede('/ingredientes', 'POST', { ...novo, nome: 'JILO' })).status).toBe(400);
   });
 
   it('bloquear tira o ingrediente das receitas novas', async () => {

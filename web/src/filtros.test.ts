@@ -4,7 +4,7 @@ import { FILTRO_VAZIO, filtra, ordena } from './filtros.js';
 
 const r = (nome: string, extra: Partial<Receita> = {}): Receita => ({
   id: nome.length, nome, tipo: 'prato', refeicao: 'almoco', lactose: 'sem', congela: 'sim',
-  congelaNota: null, prazoMeses: 2, finalizacao: 'Micro-ondas', favorita: false, papel: null, arquivada: false, itens: [], passos: [], ...extra,
+  congelaNota: null, prazoMeses: 2, finalizacao: 'Micro-ondas', favorita: false, papel: null, arquivada: false, nova: false, fonte: null, itens: [], passos: [], ...extra,
 });
 
 const LISTA = [

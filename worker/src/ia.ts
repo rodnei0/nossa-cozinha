@@ -136,7 +136,7 @@ interface Contexto {
 
 async function contexto(db: Db, segunda: string): Promise<Contexto> {
   const [semana, ativas, ingredientes, passada, retrasada, estoque] = await Promise.all([
-    lerSemana(db, segunda), listarReceitas(db), listarIngredientes(db),
+    lerSemana(db, segunda), listarReceitas(db).then((l) => l.filter((r) => !r.nova)), listarIngredientes(db),
     lerSemana(db, somaDias(segunda, -7)), lerSemana(db, somaDias(segunda, -14)),
     listarEstoque(db).then((l) => l.filter((x) => x.local === 'congelador')),
   ]);

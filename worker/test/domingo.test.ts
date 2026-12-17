@@ -26,7 +26,7 @@ async function app() {
       await poe({ dia: d as 1, momento: 'almoco', receitaId: r(almocos[d - 1]!) });
       await poe({ dia: d as 1, momento: 'janta', receitaId: r(jantas[d - 1]!) });
     }
-    await pede(`/semanas/${SEG}/doce`, 'PUT', { receitaId: r('Bolo de banana') });
+    await pede(`/semanas/${SEG}/doce`, 'PUT', { receitaId: r('Cookie') });
     expect((await pede(`/semanas/${SEG}/aprovar`, 'POST')).status).toBe(200);
   };
   return { ...a, pede, receitas, r, poe, aprovada };
@@ -50,7 +50,7 @@ describe('domingo', () => {
     expect(((await pede(`/domingo/${SEG}`)).dados as Domingo).passos).toHaveLength(d.passos.length);
     expect(d.minutosPrevistos).toBeGreaterThan(0);
     expect(d.porcoes.find((p) => p.receitaId === r('Arroz branco'))).toMatchObject({ quantidade: 10, unidade: 'cubo', local: 'congelador' });
-    expect(d.porcoes.find((p) => p.receitaId === r('Bolo de banana'))).toMatchObject({ quantidade: 10, unidade: 'unidade' });
+    expect(d.porcoes.find((p) => p.receitaId === r('Cookie'))).toMatchObject({ quantidade: 10, unidade: 'unidade' });
     expect(d.porcoes.find((p) => p.receitaId === r('Salada simples'))).toMatchObject({ quantidade: 10, local: 'geladeira' });
   });
 

@@ -52,6 +52,11 @@ No computador, ponha `GEMINI_API_KEY=...` no `.dev.vars` (que não vai para o Gi
 - **Hoje**: marcar como comido dá baixa no estoque (desfazer devolve). À noite, o cartão "passe para a geladeira" lista o que sai do congelador para as refeições de amanhã. No domingo, o cartão abre o roteiro.
 - A IA agora recebe o estoque do congelador ao sugerir a semana.
 
+## Receitas novas e "Para experimentar"
+
+- **Banco revisado**: entram mandioca cozida, batata assada na airfryer, feijão preto, feijão vermelho, vagem refogada, pernil assado, lombo suíno assado e picanha suína na airfryer. Lentilha, panqueca e bolo de banana saem: foram arquivadas e as semanas antigas continuam mostrando essas receitas. Migração `0006_receitas_roleta.sql`, gerada de `worker/src/dados/receitas-roleta.ts` por `pnpm --filter worker receitas-roleta`.
+- **Aba "Para experimentar"** (em Receitas): 24 receitas parecidas com as de vocês, achadas no TudoGostoso e na Receiteria, cada uma com ingredientes por porção, modo de preparo e o link da receita original. Os ingredientes que vocês ainda não usam aparecem em negrito. Elas ficam fora das sugestões até vocês tocarem em **Já fiz**; aí passam para o dia a dia. Não gostou? Arquive. As quantidades são as da fonte divididas pelo rendimento, e "a gosto" virou um valor pequeno de referência. Confira antes da primeira vez. Migrações `0007_receitas_nova_fonte.sql` (colunas `nova` e `fonte`) e `0008_receitas_para_experimentar.sql`, gerada de `worker/src/dados/receitas-pesquisa.ts` por `pnpm --filter worker receitas-pesquisa`.
+
 ## Como funciona
 
 - `web/`: a tela (Vite + TypeScript). O build vai para `web/dist`, que o Cloudflare serve direto.

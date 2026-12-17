@@ -16,6 +16,7 @@ import { telaIngredientes } from './telas/ingredientes.js';
 import { telaEditarReceita, telaReceita } from './telas/receita.js';
 import { telaPropostas } from './telas/propostas.js';
 import { telaReceitas } from './telas/receitas.js';
+import { telaExperimentar } from './telas/experimentar.js';
 import { telaCelula, telaDoce, telaSemana } from './telas/semana.js';
 
 const tela = document.getElementById('tela')!;
@@ -47,6 +48,7 @@ const ROTAS: [RegExp, Tela, string][] = [
   [rota('ingredientes'), telaIngredientes, 'semana'],
   [rota('guia'), telaGuia, 'semana'],
   [rota('receitas'), telaReceitas, 'semana'],
+  [rota('experimentar'), telaExperimentar, 'semana'],
 ];
 
 const ABAS: [string, string, Icone][] = [
