@@ -17,7 +17,7 @@
 - Tela: `web/src/main.ts` faz as rotas por hash; cada tela em `web/src/telas/` desenha num `alvo` novo. HTML só pelo template `html` de `web/src/html.ts`, que escapa tudo.
 - Visual: o das telas aprovadas (fundo #F6F5F0, laranja #C2410C, Plus Jakarta Sans). Cores em `web/src/estilo.css`.
 - Ids de morador fixos: `rodnei` e `erika`, iguais aos do Nossa Rotina. Limite de lactose por semana em `moradores.limite_lactose` (Rodnei 1, Erika sem limite), criado no primeiro acesso.
-- Rode `pnpm check`, `pnpm test` e `pnpm build` antes de abrir PR. Os testes da API sobem um D1 local por teste (`worker/test/apoio.ts`, wrangler `getPlatformProxy`).
+- Rode `pnpm check`, `pnpm test` e `pnpm build` antes de abrir PR. Os testes da API sobem um D1 local por arquivo e o zeram a cada teste (`worker/test/apoio.ts`, wrangler `getPlatformProxy`).
 - Portas locais: Worker 8787 e Vite 5174 (o Nossa Rotina usa 5173). No `.dev.vars`, `POLICY_AUD=` vazio para o `LOGIN_DEV` valer.
 - Especificação completa em `docs/especificacao.md`; telas aprovadas em `docs/telas/` (HTML estático). O visual do app segue essas telas.
 - Mantenha `AGENTS.md` e `CLAUDE.md` com o mesmo conteúdo.
