@@ -43,6 +43,15 @@ A migração `0002_semana.sql` cria as tabelas `passos`, `semanas`, `refeicoes` 
 
 No computador, ponha `GEMINI_API_KEY=...` no `.dev.vars` (que não vai para o Git).
 
+## Entrega 4: domingo e congelador
+
+- **Domingo**: o roteiro do preparo sai do cardápio aprovado. Junta os passos de todas as receitas da semana numa ordem que aproveita a pressão e a airfryer trabalhando sozinhas enquanto se cozinha no fogão. Mostra o passo da vez em destaque, os timers de cada equipamento (com contagem regressiva e vibração no fim) e os próximos passos. Os dois celulares veem o mesmo roteiro.
+- **Finalizar o domingo**: as porções da semana entram no estoque (uma por pessoa por refeição; o doce rende 10), com vencimento pelo prazo da receita no guia. O que não congela (saladas) vai para "Na geladeira", sem prazo inventado. O domingo passa a contar na sequência.
+- **Congelador**: ingredientes-base em quadradinhos (zerados aparecem como "acabou"), pratos e lanches prontos, o que está na geladeira, e aviso do que vence nos próximos 30 dias. Toque num item para dar baixa ou ajustar a contagem de cada lote. Dá para pôr no congelador o que foi feito fora do domingo.
+- **Montar refeição com o que tem**: escolhe arroz, feijão ou lentilha, proteína e legume entre o que tem porção para os dois (ou para um) e dá baixa em tudo.
+- **Hoje**: marcar como comido dá baixa no estoque (desfazer devolve). À noite, o cartão "passe para a geladeira" lista o que sai do congelador para as refeições de amanhã. No domingo, o cartão abre o roteiro.
+- A IA agora recebe o estoque do congelador ao sugerir a semana.
+
 ## Como funciona
 
 - `web/`: a tela (Vite + TypeScript). O build vai para `web/dist`, que o Cloudflare serve direto.

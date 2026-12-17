@@ -206,3 +206,44 @@ ol.passos, ul.passos { margin: 0; padding-left: 20px; display: flex; flex-direct
 .qtd-receita { font-size: 13px; color: var(--suave); white-space: nowrap; }
 .fixo { display: inline-block; margin-left: 2px; padding: 1px 6px; border-radius: 999px; background: var(--fundo); color: var(--suave); font-size: 10px; font-weight: 800; vertical-align: 1px; }
 #fixar[aria-pressed="true"] { background: var(--tinta); color: #fff; border-color: var(--tinta); }
+
+/* ---------- domingo ---------- */
+.setas { display: flex; gap: 2px; }
+.destaque-escuro { background: var(--tinta); color: #fff; border: none; border-radius: 20px; padding: 18px; }
+.destaque-escuro .chapeu { font-size: 12px; font-weight: 700; color: #F8B48A; text-transform: uppercase; letter-spacing: .8px; }
+.destaque-escuro h2 { font-size: 22px; font-weight: 800; line-height: 1.2; }
+.destaque-escuro p { font-size: 14px; line-height: 1.5; color: #E8E6E1; }
+.destaque-escuro .meta { font-size: 12.5px; color: #CFCBC3; }
+.botao.contorno-claro { background: transparent; color: #fff; border: 1px solid #5F665F; }
+.equipamentos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.equip { background: var(--cartao); border: 1px solid var(--borda); border-radius: 14px; padding: 10px; text-align: left; font-family: inherit; color: var(--tinta); display: flex; flex-direction: column; gap: 4px; cursor: pointer; min-height: 44px; }
+.equip .rotulo { font-size: 11px; font-weight: 700; color: var(--suave); }
+.equip .receita { font-size: 13px; font-weight: 800; line-height: 1.25; }
+.equip .tempo { margin-top: 2px; font-size: 20px; font-weight: 800; color: var(--laranja); font-variant-numeric: tabular-nums; }
+.equip .tempo.pronto { color: var(--verde); font-size: 15px; }
+.titulo-secao { font-size: 13px; font-weight: 800; color: var(--suave); text-transform: uppercase; letter-spacing: .6px; }
+.secao-lista { display: flex; flex-direction: column; gap: 8px; }
+.proximo { display: flex; gap: 12px; align-items: center; background: var(--cartao); border: 1px solid var(--borda); border-radius: 14px; padding: 12px 14px; font-size: 14px; font-weight: 500; line-height: 1.4; }
+.proximo .num { width: 26px; height: 26px; border-radius: 50%; background: var(--fundo); font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.feitos summary { font-size: 13px; font-weight: 700; color: var(--suave); cursor: pointer; padding: 8px 0; }
+.feitos .item .nome { font-size: 13px; font-weight: 500; }
+.botao.pequeno { min-height: 36px; padding: 0 12px; font-size: 13px; }
+
+/* ---------- congelador ---------- */
+.ladrilhos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ladrilho { background: var(--cartao); border: 1px solid var(--borda); border-radius: 14px; padding: 12px 10px; text-align: left; font-family: inherit; color: var(--tinta); cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+.ladrilho .n { font-size: 24px; font-weight: 800; color: var(--gelo); font-variant-numeric: tabular-nums; }
+.ladrilho .nome { font-size: 13px; font-weight: 700; line-height: 1.25; }
+.ladrilho .un { font-size: 11px; font-weight: 600; color: var(--suave); }
+.ladrilho.zero .n, .ladrilho.zero .un { color: var(--suave); }
+.ladrilho.zero { opacity: .75; }
+.pronto-item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; background: none; border: none; padding: 10px 0; font-family: inherit; text-align: left; color: var(--tinta); cursor: pointer; }
+.pronto-item .textos { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.pronto-item .nome { font-size: 14.5px; font-weight: 700; }
+.pronto-item small { font-size: 12px; color: var(--suave); font-weight: 500; }
+.contagem { min-width: 34px; height: 34px; border-radius: 10px; background: var(--gelo-fundo); color: var(--gelo); font-weight: 800; display: flex; align-items: center; justify-content: center; }
+.lote { display: flex; align-items: center; gap: 8px; min-height: 52px; }
+.lote .textos { flex: 1; font-size: 13px; font-weight: 600; }
+.lote .textos small { display: block; color: var(--suave); font-weight: 500; }
+.lote .qtd { min-width: 28px; text-align: center; font-weight: 800; font-variant-numeric: tabular-nums; }
+.passo-qtd { width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--borda); background: var(--cartao); font-size: 20px; font-weight: 700; font-family: inherit; color: var(--tinta); cursor: pointer; }

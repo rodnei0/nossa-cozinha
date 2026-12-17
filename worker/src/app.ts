@@ -10,13 +10,17 @@ import { conectar, type Db } from './db/index.js';
 import { moradores } from './db/schema.js';
 import {
   LIMITE_INICIAL, aprovarSemana, apagarAvulso, criarAvulso, definirDoce, lerAvulso, lerHoje, lerRefeicaoNova, lerSegunda,
-  lerSemana, listarCompras, marcarComida, marcarComprado, publica, reabrirSemana, salvarRefeicao, tirarRefeicao,
+  lerSemana, listarCompras, marcarComprado, publica, reabrirSemana, salvarRefeicao, tirarRefeicao,
 } from './semana.js';
 import { DIAS, MOMENTOS, PESSOAS, type Dia, type Momento, type Pessoa } from '../../comum/tipos.js';
 import {
   ErroIa, aprovarProposta, geminiDe, listarModelos, listarPropostas, recusarProposta, sugerirAlternativas, sugerirSemana,
 } from './ia.js';
 import { fixarRefeicao } from './semana.js';
+import {
+  adicionarLote, ajustarLote, concluirPasso, finalizarDomingo, iniciarPasso, lerDomingo, listarEstoque, marcarComida,
+  montarComEstoque, segundaDoDomingo,
+} from './estoque.js';
 
 type Contexto = { Bindings: Ambiente; Variables: { db: Db; morador: Morador } };
 
@@ -216,3 +220,34 @@ app.delete('/propostas/:id', async (c) => {
 });
 
 app.get('/ia/modelos', async (c) => c.json({ atual: c.env.GEMINI_MODELO ?? null, disponiveis: await listarModelos(c.env) }));
+
+/* ---------- domingo ---------- */
+
+app.get('/domingo', async (c) => c.json(await lerDomingo(c.var.db, await segundaDoDomingo(c.var.db, c.env.FUSO ?? 'America/Cuiaba', new Date()))));
+app.get('/domingo/:segunda', async (c) => c.json(await lerDomingo(c.var.db, lerSegunda(c.req.param('segunda')))));
+
+app.patch('/roteiro/:id', async (c) => {
+  const id = idDe(c.req.param('id'));
+  const b = ((await corpo(c)) ?? {}) as { timer?: unknown; feito?: unknown };
+  if (!id) return c.json({ erro: 'Passo não encontrado.' }, 404);
+  let ok: boolean;
+  if (typeof b.timer === 'boolean') ok = await iniciarPasso(c.var.db, id, new Date(), b.timer);
+  else if (typeof b.feito === 'boolean') ok = await concluirPasso(c.var.db, id, new Date(), b.feito);
+  else return c.json({ erro: 'Diga se inicia o timer ou conclui o passo.' }, 400);
+  return ok ? c.body(null, 204) : c.json({ erro: 'Passo não encontrado.' }, 404);
+});
+
+app.post('/domingo/:segunda/finalizar', async (c) =>
+  c.json(await finalizarDomingo(c.var.db, lerSegunda(c.req.param('segunda')), c.env.FUSO ?? 'America/Cuiaba', new Date())));
+
+/* ---------- congelador ---------- */
+
+app.get('/estoque', async (c) => c.json(await listarEstoque(c.var.db)));
+app.post('/estoque', async (c) => c.json(await adicionarLote(c.var.db, await corpo(c), c.env.FUSO ?? 'America/Cuiaba', new Date()), 201));
+app.patch('/estoque/:id', async (c) => {
+  const id = idDe(c.req.param('id'));
+  const q = ((await corpo(c)) as { quantidade?: unknown } | null)?.quantidade;
+  if (!id || !(await ajustarLote(c.var.db, id, q))) return c.json({ erro: 'Lote não encontrado.' }, 404);
+  return c.json(await listarEstoque(c.var.db));
+});
+app.post('/estoque/montar', async (c) => c.json(await montarComEstoque(c.var.db, await corpo(c), new Date())));

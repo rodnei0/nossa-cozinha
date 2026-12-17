@@ -36,6 +36,13 @@
       "when": 1797539886953,
       "tag": "0004_propostas",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797540459119,
+      "tag": "0005_domingo",
+      "breakpoints": true
     }
   ]
 }

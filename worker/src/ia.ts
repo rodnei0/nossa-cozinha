@@ -17,6 +17,7 @@ import {
 import type { Ambiente } from './acesso.js';
 import { Invalido, criarReceita, lerReceitaNova, listarIngredientes, listarReceitas } from './cardapio.js';
 import { emPedacos, type Db } from './db/index.js';
+import { listarEstoque } from './estoque.js';
 import { propostas, refeicoes, semanas } from './db/schema.js';
 import { lerSemana, publica } from './semana.js';
 
@@ -128,10 +129,12 @@ interface Contexto {
 }
 
 async function contexto(db: Db, segunda: string): Promise<Contexto> {
-  const [semana, ativas, ingredientes, passada, retrasada] = await Promise.all([
+  const [semana, ativas, ingredientes, passada, retrasada, estoque] = await Promise.all([
     lerSemana(db, segunda), listarReceitas(db), listarIngredientes(db),
     lerSemana(db, somaDias(segunda, -7)), lerSemana(db, somaDias(segunda, -14)),
+    listarEstoque(db).then((l) => l.filter((x) => x.local === 'congelador')),
   ]);
+  const noCongelador = estoque.map((l) => `${l.nome} (id ${l.receitaId}): ${l.quantidade} ${l.unidade}${l.venceEm ? `, vence ${l.venceEm}` : ''}`);
   const todas = [...new Map([...ativas, ...semana.receitas, ...passada.receitas, ...retrasada.receitas].map((r) => [r.id, r])).values()];
   const porId = new Map(todas.map((r) => [r.id, r]));
   const historico = (s: Semana) => s.refeicoes.map((r) => `${NOMES_DIA[r.dia]} ${r.momento} (${r.pessoa}): ${nomeDaRefeicao(r, porId)}`);
@@ -143,7 +146,7 @@ async function contexto(db: Db, segunda: string): Promise<Contexto> {
     `Receitas (use só estes ids): ${JSON.stringify(ativas.filter((r) => !r.itens.some((i) => i.bloqueado)).map(resumoReceita))}`,
     `Ingredientes que existem (para receitas novas): ${ingredientes.filter((i) => !i.bloqueado).map((i) => i.nome).join('; ')}`,
     `Bloqueados (nunca): ${ingredientes.filter((i) => i.bloqueado).map((i) => i.nome).join('; ') || 'nenhum'}`,
-    `Congelador: estoque ainda não é controlado pelo app.`,
+    `Congelador (use primeiro o que vence antes; o que já tem não precisa ser cozinhado de novo): ${noCongelador.join('; ') || 'vazio'}`,
     `Refeições fixadas (não mudam): ${fixadas.length ? JSON.stringify(fixadas) : 'nenhuma'}`,
     `Semana passada: ${historico(passada).join('; ') || 'sem registro'}`,
     `Semana retrasada: ${historico(retrasada).join('; ') || 'sem registro'}`,
@@ -274,7 +277,7 @@ export async function sugerirSemana(db: Db, gemini: ChamaGemini, segunda: string
     ...emPedacos([...fixadas.map((f) => ({
       semanaId, dia: f.dia, momento: f.momento, pessoa: f.pessoa, receitaId: f.receitaId,
       acompanhamentos: JSON.stringify(f.acompanhamentos), fixada: true, comidaEm: f.comidaEm,
-    })), ...linhas.map((l) => ({ ...l, fixada: false, comidaEm: null }))]).map((p) => db.insert(refeicoes).values(p)),
+    })), ...linhas.map((l) => ({ ...l, fixada: false, comidaEm: null }))], refeicoes).map((p) => db.insert(refeicoes).values(p)),
     db.update(semanas).set({ doceReceitaId: resultado.doce }).where(eq(semanas.id, semanaId)),
     ...resultado.props.map((p) => db.insert(propostas).values({ dados: JSON.stringify(p.receita), motivo: p.motivo })),
   ]);
