@@ -17,6 +17,7 @@
 - "Para experimentar": `receitas.nova` (fora das sugestões, da IA e das escolhas da semana até "Já fiz", `PATCH /api/receitas/:id/feita`) e `receitas.fonte` (link de onde veio; só http(s), validado em `lerFonte`; editar sem mandar `fonte` mantém a que existe). Tela em `web/src/telas/experimentar.ts`, regras puras em `web/src/receitas-abas.ts`.
 - Guia de congelamento é dado estático em `comum/guia.ts` (prazos de fontes de extensão baseadas no USDA). Não inventar prazos.
 - Tela: `web/src/main.ts` faz as rotas por hash; cada tela em `web/src/telas/` desenha num `alvo` novo. HTML só pelo template `html` de `web/src/html.ts`, que escapa tudo.
+- PWA: `web/public/manifest.webmanifest`, ícones em `web/public/icones/` e service worker `web/src/sw.ts` (sai como `/sw.js`, sem hash, pelo `vite.config.ts`; só registra no build). `/api/*` nunca vai para o cache (`estrategiaDoPedido` em `web/src/pwa.ts`).
 - Visual: o das telas aprovadas (fundo #F6F5F0, laranja #C2410C, Plus Jakarta Sans). Cores em `web/src/estilo.css`.
 - Ids de morador fixos: `rodnei` e `erika`, iguais aos do Nossa Rotina. Limite de lactose por semana em `moradores.limite_lactose` (Rodnei 1, Erika sem limite), criado no primeiro acesso.
 - Rode `pnpm check`, `pnpm test` e `pnpm build` antes de abrir PR. Os testes da API sobem um D1 local por arquivo e o zeram a cada teste (`worker/test/apoio.ts`, wrangler `getPlatformProxy`).
