@@ -66,6 +66,15 @@ A semana deixou de ser uma grade de 10 refeições. No domingo vocês preparam *
 - **A IA saiu.** Nada mais chama o Gemini. Se quiser, apague o secret `GEMINI_API_KEY` no painel da Cloudflare (Worker `nossa-cozinha` → Settings → Variables and Secrets).
 - Banco: migração `0009_blocos_e_comidas.sql` (tabelas `blocos` e `comidas`, coluna `baixas.comida_id`) e `0010_sem_propostas.sql` (tira a tabela das receitas propostas pela IA). A tabela `refeicoes` e a coluna `semanas.doce_receita_id` ficam no banco sem uso.
 
+## App no celular (PWA)
+
+O site agora instala como app, com ícone, tela cheia e sem a barra do navegador.
+
+- **Android (Chrome):** abra `cozinha.rodnei.dev`, faça o login e toque em ⋮ → **Instalar app** (ou no aviso "Adicionar à tela inicial").
+- **iPhone (Safari):** abra o site, toque em Compartilhar → **Adicionar à Tela de Início**. No iPhone o app instalado tem login próprio: entre com o Google uma vez dentro dele.
+- Segurar o ícone mostra atalhos para "O que vamos comer?", Lista de compras e Congelador.
+- O service worker (`web/src/sw.ts`, publicado como `/sw.js`) guarda só a casca da tela (HTML, JS, CSS e ícones) para abrir rápido. A API nunca passa pelo cache, e sem internet o app abre mas avisa que não conseguiu buscar os dados. Regras em `web/src/pwa.ts`, com testes. Atualizou o app? Ele pega a versão nova na próxima vez que abrir com internet.
+
 ## Como funciona
 
 - `web/`: a tela (Vite + TypeScript). O build vai para `web/dist`, que o Cloudflare serve direto.

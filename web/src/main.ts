@@ -111,3 +111,8 @@ async function iniciar(): Promise<void> {
 }
 
 void iniciar();
+
+// App instalado (PWA): o service worker só existe no build publicado.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => { void navigator.serviceWorker.register('/sw.js').catch(() => undefined); });
+}
