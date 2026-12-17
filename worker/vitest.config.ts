@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config';
 
-// Os testes sobem um D1 local (wrangler getPlatformProxy) por teste: um arquivo por vez.
+// Os testes sobem um D1 local (wrangler getPlatformProxy) por arquivo e o zeram a cada teste: um arquivo por vez.
 export default defineConfig({
   test: {
     fileParallelism: false,
