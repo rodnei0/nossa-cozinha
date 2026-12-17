@@ -17,6 +17,7 @@ import {
   ErroIa, aprovarProposta, geminiDe, listarModelos, listarPropostas, recusarProposta, sugerirAlternativas, sugerirSemana,
 } from './ia.js';
 import { fixarRefeicao } from './semana.js';
+import { integracao } from './integracao.js';
 import {
   adicionarLote, ajustarLote, concluirPasso, finalizarDomingo, iniciarPasso, lerDomingo, listarEstoque, marcarComida,
   montarComEstoque, segundaDoDomingo,
@@ -46,9 +47,12 @@ app.onError((err, c) => {
   return c.json({ erro: 'Erro no servidor.' }, 500);
 });
 app.notFound((c) => c.json({ erro: 'Não encontrado.' }, 404));
+app.route('/integracao', integracao as never);
 
 /** Recusa mudanças vindas de outra origem e exige um morador conhecido. */
 app.use('*', async (c, next) => {
+  // O Nossa Rotina entra com o próprio token (src/integracao.ts), sem login de morador.
+  if (new URL(c.req.url).pathname.startsWith('/api/integracao/')) return next();
   const origem = c.req.header('origin');
   if (c.req.method !== 'GET' && origem && origem !== new URL(c.req.url).origin) {
     return c.json({ erro: 'Origem recusada.' }, 403);

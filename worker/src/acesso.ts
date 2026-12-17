@@ -18,6 +18,8 @@ export interface Ambiente {
   LOGIN_DEV?: string;
   /** Com LOGIN_DEV: e-mail de quem entra quando o pedido não diz (cabeçalho x-dev-email). */
   DEV_EMAIL?: string;
+  /** Secret: token que o Nossa Rotina manda em /api/integracao/* (Authorization: Bearer). */
+  TOKEN_INTEGRACAO?: string;
   /** Secret: chave da API do Gemini (Google AI Studio). */
   GEMINI_API_KEY?: string;
   /** Nome do modelo do Gemini (wrangler.jsonc). */

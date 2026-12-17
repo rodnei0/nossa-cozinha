@@ -8,3 +8,5 @@ MORADORES=rodnei=rodnei@exemplo.com,erika=erika@exemplo.com
 
 # Entrega 3: chave do Gemini (Google AI Studio) para as sugestões. Opcional no computador.
 # GEMINI_API_KEY=
+# Entrega 5: token que o Nossa Rotina manda em /api/integracao/* (opcional no computador).
+# TOKEN_INTEGRACAO=

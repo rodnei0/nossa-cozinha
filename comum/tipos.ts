@@ -310,3 +310,56 @@ export interface Lote {
 
 /** O que passar do congelador para a geladeira hoje à noite. */
 export interface Descongelar { receitaId: number; nome: string; quantidade: number; unidade: UnidadePorcao }
+
+/* ---------- integração com o Nossa Rotina (entrega 5) ---------- */
+
+export interface RefeicaoIntegracao {
+  momento: Momento;
+  pessoa: Pessoa;
+  /** "Strogonoff de carne" ou "Montar com o estoque". */
+  titulo: string;
+  /** "com arroz, feijão e salada". */
+  detalhe: string;
+  lactose: Lactose;
+  /** Como finalizar (micro-ondas, airfryer...). */
+  finalizacao: string | null;
+  comida: boolean;
+}
+
+export interface HojeIntegracao {
+  data: string;
+  refeicoes: RefeicaoIntegracao[];
+  /** O Rodnei come algo "contém lactose" hoje. */
+  lactase: boolean;
+  descongelar: Descongelar[];
+  sequencia: number;
+}
+
+export interface ItemIntegracao {
+  id: number;
+  nome: string;
+  /** Já formatada para a compra ("1,2 kg"), ou null. */
+  quantidade: string | null;
+  secao: string;
+  loja: string;
+  comprado: boolean;
+}
+
+export interface ComprasIntegracao {
+  segunda: string;
+  status: StatusSemana;
+  itens: ItemIntegracao[];
+}
+
+export interface DomingoIntegracao {
+  segunda: string;
+  status: StatusSemana;
+  /** Já começou e não terminou. */
+  emPreparo: boolean;
+  feitos: number;
+  total: number;
+  agora: { receita: string; texto: string; equipamento: string } | null;
+  timers: { equipamento: string; receita: string; fimEm: string }[];
+  porcoes: number;
+  domingoFeitoEm: string | null;
+}

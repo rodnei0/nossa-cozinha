@@ -52,6 +52,32 @@ No computador, ponha `GEMINI_API_KEY=...` no `.dev.vars` (que não vai para o Gi
 - **Hoje**: marcar como comido dá baixa no estoque (desfazer devolve). À noite, o cartão "passe para a geladeira" lista o que sai do congelador para as refeições de amanhã. No domingo, o cartão abre o roteiro.
 - A IA agora recebe o estoque do congelador ao sugerir a semana.
 
+## Entrega 5: integração com o Nossa Rotina
+
+O Nossa Rotina (homelab) lê daqui o cardápio do dia, a lista de compras da semana e o estado do domingo:
+
+| Rota | O que devolve |
+| --- | --- |
+| `GET /api/integracao/hoje` | Data, almoço e janta de hoje (título, acompanhamentos, lactose, finalização, se já foi comido), lembrete de lactase, o que descongelar à noite e a sequência de domingos |
+| `GET /api/integracao/compras` | Lista de compras da próxima semana aprovada (senão, da atual): nome, quantidade formatada, seção, loja, comprado |
+| `PATCH /api/integracao/compras/:id` | `{ "comprado": true }`: marca o item pelo Nossa Rotina (a lista é uma só) |
+| `GET /api/integracao/domingo` | Semana, se o preparo está em andamento, passos feitos/total, o passo da vez, timers rodando (com a hora de fim) e porções |
+
+A entrada é dupla: o **Access** deixa passar só quem tem o Service Token, e o **Worker** confere o token compartilhado no cabeçalho `Authorization: Bearer <TOKEN_INTEGRACAO>`. Com esse token não se abre nenhuma outra rota.
+
+### Configurar (uma vez)
+
+1. **Token do Worker.** Gere um valor aleatório (no PowerShell: `-join ((1..48) | % { '{0:x}' -f (Get-Random -Max 16) })`). No painel da Cloudflare: Workers & Pages → Worker `nossa-cozinha` → Settings → Variables and Secrets → Add → tipo **Secret**, nome `TOKEN_INTEGRACAO`, valor o token.
+2. **Service Token do Access.** Zero Trust → Access → Service Auth → Service Tokens → *Create Service Token*, nome `nossa-rotina`. Copie o **Client ID** e o **Client Secret**, que aparecem só uma vez.
+3. **Aplicação do Access só para a integração.** Zero Trust → Access → Applications → *Add an application* → Self-hosted. Nome `Nossa Cozinha integração`, domínio `cozinha.rodnei.dev`, caminho `api/integracao`. Política com ação **Service Auth**, regra *Include* → *Service Token* → `nossa-rotina`. Caminho mais específico vale antes da aplicação principal, então o resto do site continua com o login do Google.
+4. **No Nossa Rotina**, ponha no `.env` do servidor: `COZINHA_URL=https://cozinha.rodnei.dev`, `COZINHA_TOKEN` (o do passo 1), `COZINHA_ACCESS_CLIENT_ID` e `COZINHA_ACCESS_CLIENT_SECRET` (os do passo 2).
+
+Teste rápido (troque os valores):
+
+```
+curl -H "CF-Access-Client-Id: <id>" -H "CF-Access-Client-Secret: <secret>" -H "Authorization: Bearer <token>" https://cozinha.rodnei.dev/api/integracao/hoje
+```
+
 ## Como funciona
 
 - `web/`: a tela (Vite + TypeScript). O build vai para `web/dist`, que o Cloudflare serve direto.
