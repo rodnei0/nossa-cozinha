@@ -1,4 +1,4 @@
-# Nossa Cozinha: notas para agentes
+# Nossa Cozinha: notas para agentes (Claude, Codex e outros)
 
 - Português em tudo: código novo, commits, branches e PRs. O Rodnei revisa os diffs e aceita via PR.
 - Cloudflare Worker + D1, publicado em `cozinha.rodnei.dev` pelo GitHub Actions a cada merge na `main` (`.github/workflows/deploy.yml`, script `pnpm run publicar`). Configuração em `wrangler.jsonc` (raiz).
@@ -15,3 +15,5 @@
 - Ids de morador fixos: `rodnei` e `erika`, iguais aos do Nossa Rotina. Limite de lactose por semana em `moradores.limite_lactose` (Rodnei 1, Erika sem limite), criado no primeiro acesso.
 - Rode `pnpm check` e `pnpm test` antes de abrir PR. Os testes da API sobem um D1 local por teste (`worker/test/apoio.ts`, wrangler `getPlatformProxy`).
 - Portas locais: Worker 8787 e Vite 5174 (o Nossa Rotina usa 5173).
+- Especificação completa em `docs/especificacao.md`; telas aprovadas em `docs/telas/` (HTML estático). O visual do app segue essas telas.
+- Mantenha `AGENTS.md` e `CLAUDE.md` com o mesmo conteúdo.

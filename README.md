@@ -2,7 +2,7 @@
 
 App da alimentação do Rodnei e da Erika: cardápio da semana, lista de compras, preparo no domingo e congelador. Roda num **Cloudflare Worker** com banco **D1**, em `https://cozinha.rodnei.dev`, atrás do login do **Cloudflare Access** (Google). Integra com o [Nossa Rotina](https://github.com/rodnei0/nossa-rotina) a partir da entrega 5, com os mesmos ids de morador.
 
-O plano está na especificação "App de alimentação — especificação" e as telas no canvas "App de alimentação — telas".
+O plano completo está em [`docs/especificacao.md`](docs/especificacao.md) e as telas aprovadas em [`docs/telas/`](docs/telas/). O prompt para um agente continuar as próximas entregas está em [`docs/prompt-codex.md`](docs/prompt-codex.md).
 
 ## Entrega 1: base
 
