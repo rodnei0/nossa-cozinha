@@ -79,3 +79,12 @@ export function sequenciaDeDomingos(feitas: string[], hoje: string): number {
   while (s && set.has(s)) { n++; s = somaDias(s, -7); }
   return n;
 }
+
+/** Soma meses (dia 31 + 1 mês cai no último dia do mês seguinte). */
+export function somaMeses(data: string, meses: number): string {
+  const [a, m, d] = data.split('-').map(Number) as [number, number, number];
+  const alvo = new Date(Date.UTC(a, m - 1 + meses, 1));
+  const ultimo = new Date(Date.UTC(alvo.getUTCFullYear(), alvo.getUTCMonth() + 1, 0)).getUTCDate();
+  alvo.setUTCDate(Math.min(d, ultimo));
+  return alvo.toISOString().slice(0, 10);
+}

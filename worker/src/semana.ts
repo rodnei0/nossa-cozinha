@@ -12,6 +12,7 @@ import {
 import { Invalido, escolha, listarReceitas } from './cardapio.js';
 import { emPedacos, type Db } from './db/index.js';
 import { compras, ingredientes, moradores, refeicoes, semanas } from './db/schema.js';
+import { paraDescongelar } from './estoque.js';
 
 /** Limite inicial de refeições "contém lactose" por semana. Depois de criado o morador, vale o do banco. */
 export const LIMITE_INICIAL: Record<string, number> = { rodnei: 1 };
@@ -211,7 +212,7 @@ export async function aprovarSemana(db: Db, segunda: string, agora: Date): Promi
     zeroLactose: l.zeroLactose, receitas: JSON.stringify(l.receitas),
     comprado: jaComprado.has(`${l.ingredienteId}|${l.unidade ?? ''}|${l.zeroLactose}`),
   }));
-  await db.batch([...comandos, ...emPedacos(novas).map((p) => db.insert(compras).values(p))]);
+  await db.batch([...comandos, ...emPedacos(novas, compras).map((p) => db.insert(compras).values(p))]);
   return publica(await lerSemana(db, segunda));
 }
 
@@ -277,17 +278,14 @@ export async function apagarAvulso(db: Db, id: number): Promise<boolean> {
 
 /* ---------- dia a dia ---------- */
 
-export async function marcarComida(db: Db, id: number, comida: boolean, agora: Date): Promise<boolean> {
-  const r = await db.update(refeicoes).set({ comidaEm: comida ? agora.toISOString() : null })
-    .where(eq(refeicoes.id, id)).returning({ id: refeicoes.id });
-  return r.length > 0;
-}
-
 export async function lerHoje(db: Db, fuso: string, agora: Date): Promise<Hoje> {
   const data = dataNoFuso(fuso, agora);
   const [semana, feitas] = await Promise.all([
     lerSemana(db, segundaDe(data)),
     db.select({ segunda: semanas.segunda }).from(semanas).where(isNotNull(semanas.domingoFeitoEm)),
   ]);
-  return { data, semana: publica(semana), sequencia: sequenciaDeDomingos(feitas.map((f) => f.segunda), data) };
+  return {
+    data, semana: publica(semana), sequencia: sequenciaDeDomingos(feitas.map((f) => f.segunda), data),
+    descongelar: await paraDescongelar(db, data),
+  };
 }

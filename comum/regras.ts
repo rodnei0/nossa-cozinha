@@ -3,8 +3,9 @@
  * Funções puras: testes em worker/test/regras.test.ts e worker/test/semana-regras.test.ts.
  */
 import {
-  DIAS, LACTOSES, MOMENTOS, MORADORES, NOMES_DIA, NOMES_MOMENTO, NOMES_PESSOA,
-  type Dia, type Lactose, type Loja, type Momento, type Morador, type Pessoa, type Receita, type RefeicaoNova, type Secao,
+  DIAS, LACTOSES, MOMENTOS, MORADORES, NOMES_DIA, NOMES_MOMENTO, NOMES_PESSOA, PAPEIS,
+  type Dia, type Equipamento, type Lactose, type Loja, type Momento, type Morador, type Papel, type Pessoa, type Receita,
+  type RefeicaoNova, type Secao, type UnidadePorcao,
 } from './tipos.js';
 
 const peso = (l: Lactose) => LACTOSES.indexOf(l);
@@ -336,4 +337,154 @@ export function repetidosDaSemanaAnterior(
     });
   }
   return problemas;
+}
+
+/* ---------- domingo e estoque (entrega 4) ---------- */
+
+/** Porções de cada receita que a semana pede: uma por pessoa que come; o doce rende PORCOES_DOCE. */
+export function porcoesDaSemana(refeicoes: RefeicaoDaRegra[], doceReceitaId: number | null): Map<number, number> {
+  const conta = new Map<number, number>();
+  const soma = (id: number, n: number) => conta.set(id, (conta.get(id) ?? 0) + n);
+  for (const r of refeicoes) {
+    const n = quemCome(r.pessoa).length;
+    for (const id of [r.receitaId, ...r.acompanhamentos]) if (id !== null) soma(id, n);
+  }
+  if (doceReceitaId !== null) soma(doceReceitaId, PORCOES_DOCE);
+  return conta;
+}
+
+/** Como a porção é guardada: arroz e feijão em cubos, lanches e doces por unidade, o resto em potes. */
+export function unidadeDaPorcao(r: Pick<Receita, 'tipo' | 'papel'>): UnidadePorcao {
+  if (r.papel === 'carboidrato' || r.papel === 'leguminosa') return 'cubo';
+  if (r.tipo === 'lanche' || r.tipo === 'doce') return 'unidade';
+  return 'pote';
+}
+
+export interface PassoParaRoteiro { receitaId: number; ordem: number; equipamento: Equipamento; minutos: number; podeParalelo: boolean }
+
+/** Quantos ao mesmo tempo: o fogão tem duas bocas em uso; os outros, um de cada. */
+const CAPACIDADE: Record<Equipamento, number> = { pressao: 1, airfryer: 1, forno: 1, fogao: 2, nenhum: Infinity };
+const PRIORIDADE: Record<Equipamento, number> = { pressao: 0, forno: 1, airfryer: 2, fogao: 3, nenhum: 4 };
+
+/**
+ * A ordem do domingo. Simula uma pessoa cozinhando: passo "roda sozinho" (pode_paralelo) ocupa o
+ * equipamento, mas libera a pessoa; os outros ocupam os dois. A cada vez, o passo que pode começar
+ * mais cedo; no empate, o que roda sozinho e o de equipamento mais demorado (pressão primeiro).
+ * Os passos de uma receita ficam na ordem dela.
+ */
+export function montarRoteiro(passos: PassoParaRoteiro[]): { passo: PassoParaRoteiro; inicio: number }[] {
+  const porReceita = new Map<number, PassoParaRoteiro[]>();
+  for (const p of [...passos].sort((a, b) => a.ordem - b.ordem)) {
+    porReceita.set(p.receitaId, [...(porReceita.get(p.receitaId) ?? []), p]);
+  }
+  const total = (id: number) => porReceita.get(id)!.reduce((s, p) => s + p.minutos, 0);
+  const prontaEm = new Map<number, number>([...porReceita.keys()].map((id) => [id, 0]));
+  const livre: Record<Equipamento, number[]> = { pressao: [0], airfryer: [0], forno: [0], fogao: [0, 0], nenhum: [] };
+  let pessoa = 0;
+  const saida: { passo: PassoParaRoteiro; inicio: number }[] = [];
+  const equipLivreEm = (e: Equipamento) => (CAPACIDADE[e] === Infinity ? 0 : Math.min(...livre[e]));
+  while ([...porReceita.values()].some((l) => l.length)) {
+    let melhor: { id: number; p: PassoParaRoteiro; inicio: number } | null = null;
+    for (const [id, lista] of porReceita) {
+      const p = lista[0];
+      if (!p) continue;
+      const inicio = Math.max(prontaEm.get(id)!, pessoa, equipLivreEm(p.equipamento));
+      const melhorQue = !melhor || inicio < melhor.inicio || (inicio === melhor.inicio && (
+        Number(p.podeParalelo) - Number(melhor.p.podeParalelo)
+        || PRIORIDADE[melhor.p.equipamento] - PRIORIDADE[p.equipamento]
+        || total(id) - total(melhor.id)) > 0);
+      if (melhorQue) melhor = { id, p, inicio };
+    }
+    const { id, p, inicio } = melhor!;
+    porReceita.get(id)!.shift();
+    const fim = inicio + p.minutos;
+    if (CAPACIDADE[p.equipamento] !== Infinity) {
+      const i = livre[p.equipamento].indexOf(Math.min(...livre[p.equipamento]));
+      livre[p.equipamento][i] = fim;
+    }
+    pessoa = p.podeParalelo ? inicio + Math.min(2, p.minutos) : fim;
+    prontaEm.set(id, fim);
+    saida.push({ passo: p, inicio });
+  }
+  return saida;
+}
+
+/** Duração prevista do roteiro, em minutos. */
+export const duracaoDoRoteiro = (r: { passo: PassoParaRoteiro; inicio: number }[]) =>
+  r.reduce((m, x) => Math.max(m, x.inicio + x.passo.minutos), 0);
+
+export interface EstadoDoPasso {
+  id: number; posicao: number; receitaId: number; equipamento: Equipamento; minutos: number; podeParalelo: boolean;
+  inicioEm: string | null; feitoEm: string | null;
+}
+
+/**
+ * O passo da vez: o primeiro (na ordem do roteiro) que não foi feito nem está rodando, cujos passos
+ * anteriores da mesma receita já foram feitos e cujo equipamento não está ocupado por outro timer.
+ */
+export function passoDaVez<T extends EstadoDoPasso>(passos: T[]): T | null {
+  const rodando = passos.filter((p) => p.inicioEm && !p.feitoEm);
+  const ocupado = (e: Equipamento) => CAPACIDADE[e] !== Infinity && rodando.filter((p) => p.equipamento === e).length >= CAPACIDADE[e];
+  const ordenados = [...passos].sort((a, b) => a.posicao - b.posicao);
+  for (const p of ordenados) {
+    if (p.feitoEm || p.inicioEm) continue;
+    const antes = ordenados.filter((x) => x.receitaId === p.receitaId && x.posicao < p.posicao);
+    if (antes.some((x) => !x.feitoEm)) continue;
+    if (ocupado(p.equipamento)) continue;
+    return p;
+  }
+  return null;
+}
+
+export const PAPEIS_DA_MONTAGEM: Papel[] = ['carboidrato', 'leguminosa', 'proteina', 'legume'];
+
+export interface NoEstoque { receitaId: number; papel: Papel | null; quantidade: number; venceEm: string | null }
+
+/**
+ * "Montar refeição com o que tem": para cada papel do almoço (carboidrato + leguminosa + proteína +
+ * legume), as receitas com porções para todos que vão comer, a que vence antes primeiro.
+ */
+export function montagemPossivel(estoque: NoEstoque[], pessoas: number): {
+  opcoes: Record<Papel, { receitaId: number; quantidade: number }[]>; falta: Papel[];
+} {
+  const soma = new Map<number, { papel: Papel; quantidade: number; vence: string }>();
+  for (const l of estoque) {
+    if (!l.papel || l.quantidade <= 0) continue;
+    const atual = soma.get(l.receitaId);
+    const vence = l.venceEm ?? '9999-12-31';
+    soma.set(l.receitaId, { papel: l.papel, quantidade: (atual?.quantidade ?? 0) + l.quantidade, vence: atual && atual.vence < vence ? atual.vence : vence });
+  }
+  const opcoes = Object.fromEntries(PAPEIS.map((p) => [p, [] as { receitaId: number; quantidade: number; vence: string }[]])) as
+    unknown as Record<Papel, { receitaId: number; quantidade: number; vence: string }[]>;
+  for (const [receitaId, x] of soma) if (x.quantidade >= pessoas) opcoes[x.papel].push({ receitaId, quantidade: x.quantidade, vence: x.vence });
+  for (const lista of Object.values(opcoes)) lista.sort((a, b) => a.vence.localeCompare(b.vence) || b.quantidade - a.quantidade);
+  const limpas = Object.fromEntries(Object.entries(opcoes).map(([k, v]) => [k, v.map(({ receitaId, quantidade }) => ({ receitaId, quantidade }))])) as
+    Record<Papel, { receitaId: number; quantidade: number }[]>;
+  return { opcoes: limpas, falta: PAPEIS_DA_MONTAGEM.filter((p) => !limpas[p].length) };
+}
+
+/**
+ * De que lotes sai a baixa: os que vencem antes (sem prazo por último), depois os mais antigos.
+ * Se não houver o bastante, tira o que tem.
+ */
+export function lotesDaBaixa<T extends { id: number; quantidade: number; venceEm: string | null; feitaEm: string }>(
+  lotes: T[], quantidade: number,
+): { id: number; quantidade: number }[] {
+  const ordem = lotes.filter((l) => l.quantidade > 0).sort((a, b) =>
+    (a.venceEm ?? '9999').localeCompare(b.venceEm ?? '9999') || a.feitaEm.localeCompare(b.feitaEm) || a.id - b.id);
+  const saida: { id: number; quantidade: number }[] = [];
+  let falta = quantidade;
+  for (const l of ordem) {
+    if (falta <= 0) break;
+    const n = Math.min(falta, l.quantidade);
+    saida.push({ id: l.id, quantidade: n });
+    falta -= n;
+  }
+  return saida;
+}
+
+/** Lotes com porções que vencem até `limite` (inclusive, ou já venceram), o que vence antes primeiro. */
+export function vencendo<T extends { venceEm: string | null; quantidade: number }>(lotes: T[], limite: string): T[] {
+  return lotes.filter((l) => l.quantidade > 0 && l.venceEm !== null && l.venceEm <= limite)
+    .sort((a, b) => a.venceEm!.localeCompare(b.venceEm!));
 }

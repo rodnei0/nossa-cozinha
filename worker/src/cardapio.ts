@@ -231,7 +231,7 @@ export async function criarReceita(db: Db, r: ReceitaNova): Promise<Receita> {
       receitaId: idNovo, ordem, ingredienteId: i.ingredienteId, quantidade: i.quantidade, unidade: i.unidade,
     }))),
   ] as const;
-  const dosPassos = emPedacos(linhasDePassos(idNovo, r.passos ?? [])).map((p) => db.insert(passos).values(p));
+  const dosPassos = emPedacos(linhasDePassos(idNovo, r.passos ?? []), passos).map((p) => db.insert(passos).values(p));
   const resultado = await db.batch([...inserir, ...dosPassos, ultimaId]);
   const [ultima] = resultado[resultado.length - 1] as { id: number }[];
   return (await lerReceita(db, ultima!.id))!;
@@ -252,7 +252,7 @@ export async function mudarReceita(db: Db, id: number, r: ReceitaNova): Promise<
   else {
     await db.batch([
       ...base, db.delete(passos).where(eq(passos.receitaId, id)),
-      ...emPedacos(linhasDePassos(id, r.passos)).map((p) => db.insert(passos).values(p)),
+      ...emPedacos(linhasDePassos(id, r.passos), passos).map((p) => db.insert(passos).values(p)),
     ]);
   }
   return lerReceita(db, id);
