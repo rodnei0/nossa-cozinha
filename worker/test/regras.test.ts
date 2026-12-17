@@ -29,3 +29,10 @@ describe('normaliza', () => {
     expect(normaliza('FEIJÃO')).toBe(normaliza('feijao'));
   });
 });
+
+describe('dados da semente', () => {
+  it('passam nas regras (sem bloqueado, lactose coerente, ingredientes existentes)', async () => {
+    const { sqlDaSemente } = await import('../scripts/semente-sql.js');
+    expect(() => sqlDaSemente()).not.toThrow();
+  });
+});

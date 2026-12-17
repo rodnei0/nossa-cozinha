@@ -1,6 +1,6 @@
 # Nossa Cozinha
 
-App da alimentação do Rodnei e da Erika: cardápio da semana, lista de compras, preparo no domingo e congelador. Fica ao lado do [Nossa Rotina](https://github.com/rodnei0/nossa-rotina), com o mesmo login Google e os mesmos ids de morador.
+App da alimentação do Rodnei e da Erika: cardápio da semana, lista de compras, preparo no domingo e congelador. Roda num **Cloudflare Worker** com banco **D1**, em `https://cozinha.rodnei.dev`, atrás do login do **Cloudflare Access** (Google). Integra com o [Nossa Rotina](https://github.com/rodnei0/nossa-rotina) a partir da entrega 5, com os mesmos ids de morador.
 
 O plano está na especificação "App de alimentação — especificação" e as telas no canvas "App de alimentação — telas".
 
@@ -13,25 +13,32 @@ O plano está na especificação "App de alimentação — especificação" e as
 
 Quantidades e modo de preparo chegam na entrega 2, junto com o cardápio da semana e a lista de compras.
 
+## Como funciona
+
+- `web/`: a tela (Vite + TypeScript). O build vai para `web/dist`, que o Cloudflare serve direto.
+- `worker/`: a API em `/api/*` (Hono + Drizzle no D1). As migrações ficam em `worker/drizzle/`; a `0001_semente.sql` traz os ingredientes e receitas iniciais e é gerada de `worker/src/dados/` com `pnpm --filter worker semente`.
+- **Login:** o Access pede o Google antes de qualquer coisa chegar ao app. O Worker confere o token assinado do Access (`TEAM_DOMAIN` e `POLICY_AUD` no `wrangler.jsonc`) e troca o e-mail pelo morador do secret `MORADORES`. E-mail fora da lista recebe 403, mesmo que o Access deixe passar. Sem `POLICY_AUD` configurado, a API fica bloqueada.
+
 ## Rodar no computador
 
 ```sh
 pnpm install
-cp .env.example .env        # LOGIN_DEV=1 e DATABASE_URL de um PostgreSQL local
-pnpm dev                    # servidor na 3001, tela em http://localhost:5174
+cp .dev.vars.example .dev.vars   # entra sem Access como DEV_EMAIL
+pnpm dev                         # aplica as migrações no D1 local, Worker na 8787, tela em http://localhost:5174
 ```
 
-Na tela de entrada, em desenvolvimento, aparecem os links de login sem Google (Rodnei e Erika).
+Testes: `pnpm check` e `pnpm test`. Os testes da API sobem um D1 local zerado por teste (sem PostgreSQL nem internet).
 
-Testes: `pnpm check` e `pnpm test`. Os testes do servidor usam o banco de `TEST_DATABASE_URL` (padrão `postgres://cozinha:cozinha@localhost:5432/cozinha_teste`) e o apagam a cada teste.
+## Publicar (uma vez)
 
-## Subir no homelab
+O banco D1 `nossa-cozinha` já existe na conta. Falta:
 
-1. **Google Cloud**, no mesmo projeto do Nossa Rotina: em *Credenciais*, no cliente OAuth, adicione a origem `https://cozinha.rodnei.dev` e o redirecionamento `https://cozinha.rodnei.dev/auth/google/volta`. O login da cozinha pede só o e-mail (sem agenda).
-2. **Cloudflare Zero Trust**: crie um túnel novo, com o hostname público `cozinha.rodnei.dev` apontando para `http://app:3001`. Copie o token.
-3. No homelab: `git clone`, `cp .env.example .env`, preencha (`URL_PUBLICA`, `MORADORES`, `GOOGLE_*`, `POSTGRES_PASSWORD`, `TUNNEL_TOKEN`) e `docker compose up -d --build`.
+1. **Access.** Em Zero Trust → Access → Applications → Add an application → Self-hosted: domínio `cozinha.rodnei.dev`, política *Allow* com os e-mails de vocês dois e login pelo Google (o mesmo do regua-financeira). Copie o **Application Audience (AUD) Tag** e cole em `POLICY_AUD` no `wrangler.jsonc` (não é segredo).
+2. **GitHub.** Em Settings → Secrets and variables → Actions do repositório: `CLOUDFLARE_API_TOKEN` (modelo "Edit Cloudflare Workers", com a permissão **D1: Edit** acrescentada) e `CLOUDFLARE_ACCOUNT_ID`. Podem ser os mesmos do regua-financeira, se o token tiver D1.
+3. **Merge na `main`.** O GitHub Actions roda os testes, aplica as migrações no D1 remoto e publica o Worker com o domínio `cozinha.rodnei.dev`.
+4. **Moradores.** No painel da Cloudflare, Workers → nossa-cozinha → Settings → Variables and Secrets → Add → *Secret* `MORADORES` = `rodnei=seu@gmail.com,erika=dela@gmail.com` (ou `npx wrangler secret put MORADORES`). Fica fora do repositório, que é público.
 
-O banco é separado do Nossa Rotina. A integração (lista de compras única, evento de domingo na agenda, cardápio na TV) é a entrega 5.
+Depois disso, cada merge na `main` publica sozinho.
 
 ## Fontes do guia de congelamento
 

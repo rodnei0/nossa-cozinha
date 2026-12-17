@@ -4,10 +4,11 @@
   "type": "module",
   "packageManager": "pnpm@10.28.0",
   "scripts": {
-    "dev": "pnpm --parallel -r dev",
-    "build": "pnpm -r build",
+    "dev": "pnpm --filter worker db:local && pnpm --parallel -r dev",
+    "build": "pnpm --filter web build",
     "check": "pnpm -r check",
-    "test": "pnpm -r test"
+    "test": "pnpm -r test",
+    "publicar": "pnpm build && pnpm --filter worker exec wrangler d1 migrations apply nossa-cozinha --remote --config ../wrangler.jsonc && pnpm --filter worker exec wrangler deploy --config ../wrangler.jsonc"
   },
   "devDependencies": {
     "typescript": "6.0.3"

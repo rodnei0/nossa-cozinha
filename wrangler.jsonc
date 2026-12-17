@@ -1,0 +1,42 @@
+{
+  // Nossa Cozinha — Cloudflare Worker (API) + arquivos da tela (web/dist), banco D1.
+  "$schema": "./worker/node_modules/wrangler/config-schema.json",
+  "name": "nossa-cozinha",
+  "main": "worker/src/index.ts",
+  "compatibility_date": "2026-12-01",
+
+  // Só o domínio protegido pelo Cloudflare Access responde: sem *.workers.dev nem links de prévia.
+  "routes": [
+    { "pattern": "cozinha.rodnei.dev", "custom_domain": true }
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "nossa-cozinha",
+      "database_id": "34d66f18-1648-4197-9a1a-ecbb280014fc",
+      "migrations_dir": "worker/drizzle"
+    }
+  ],
+
+  // A tela montada pelo Vite. O Worker só roda antes nas rotas da API;
+  // o resto já passou pelo login do Access na borda.
+  "assets": {
+    "directory": "./web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+
+  // Conferência do token do Access (não são segredos). POLICY_AUD é o "Application Audience (AUD) Tag"
+  // da aplicação do Access de cozinha.rodnei.dev (README, "Publicar").
+  // MORADORES (id=e-mail) é secret, para os e-mails não ficarem no repositório:
+  //   npx wrangler secret put MORADORES   → rodnei=email@gmail.com,erika=outro@gmail.com
+  "vars": {
+    "TEAM_DOMAIN": "bitter-rice-980e.cloudflareaccess.com",
+    "POLICY_AUD": "",
+    "FUSO": "America/Cuiaba"
+  }
+}

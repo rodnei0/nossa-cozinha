@@ -1,5 +1,5 @@
 /** Ingredientes e receitas: leitura, validação e gravação. */
-import { and, asc, eq, inArray, ne } from 'drizzle-orm';
+import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { lactoseMinima, lactoseValida, normaliza } from '../../comum/regras.js';
 import {
   CONGELA, LACTOSES, LOJAS, NOMES_LACTOSE, REFEICOES, SECOES, TIPOS_DE_RECEITA,
@@ -175,27 +175,34 @@ const colunas = (r: ReceitaNova) => ({
 const linhasDeItens = (receitaId: number, r: ReceitaNova) =>
   r.itens.map((i, ordem) => ({ receitaId, ordem, ingredienteId: i.ingredienteId, quantidade: i.quantidade, unidade: i.unidade }));
 
-export async function criarReceita(db: Db, r: ReceitaNova, chave?: string): Promise<Receita> {
+/**
+ * O D1 não tem transação interativa: a receita e os itens vão num `batch`, que é atômico.
+ * O id da receita nova sai de `sqlite_sequence` dentro do próprio lote.
+ */
+export async function criarReceita(db: Db, r: ReceitaNova): Promise<Receita> {
   await validarReceita(db, r);
-  const id = await db.transaction(async (tx) => {
-    const [nova] = await tx.insert(receitas).values({ ...colunas(r), ...(chave ? { chave } : {}) }).returning({ id: receitas.id });
-    await tx.insert(receitaItens).values(linhasDeItens(nova!.id, r));
-    return nova!.id;
-  });
-  return (await lerReceita(db, id))!;
+  const idNovo = sql<number>`(select seq from sqlite_sequence where name = 'receitas')`;
+  const [, , [ultima]] = await db.batch([
+    db.insert(receitas).values(colunas(r)),
+    db.insert(receitaItens).values(r.itens.map((i, ordem) => ({
+      receitaId: idNovo, ordem, ingredienteId: i.ingredienteId, quantidade: i.quantidade, unidade: i.unidade,
+    }))),
+    db.select({ id: sql<number>`seq` }).from(sql`sqlite_sequence`).where(sql`name = 'receitas'`),
+  ]);
+  return (await lerReceita(db, ultima!.id))!;
 }
 
 export async function mudarReceita(db: Db, id: number, r: ReceitaNova): Promise<Receita | null> {
   await validarReceita(db, r);
-  const ok = await db.transaction(async (tx) => {
-    const feitas = await tx.update(receitas).set(colunas(r))
-      .where(and(eq(receitas.id, id), eq(receitas.arquivada, false))).returning({ id: receitas.id });
-    if (feitas.length === 0) return false;
-    await tx.delete(receitaItens).where(eq(receitaItens.receitaId, id));
-    await tx.insert(receitaItens).values(linhasDeItens(id, r));
-    return true;
-  });
-  return ok ? lerReceita(db, id) : null;
+  const [existe] = await db.select({ id: receitas.id }).from(receitas)
+    .where(and(eq(receitas.id, id), eq(receitas.arquivada, false)));
+  if (!existe) return null;
+  await db.batch([
+    db.update(receitas).set(colunas(r)).where(eq(receitas.id, id)),
+    db.delete(receitaItens).where(eq(receitaItens.receitaId, id)),
+    db.insert(receitaItens).values(linhasDeItens(id, r)),
+  ]);
+  return lerReceita(db, id);
 }
 
 export async function favoritarReceita(db: Db, id: number, favorita: boolean): Promise<boolean> {
