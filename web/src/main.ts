@@ -55,20 +55,25 @@ async function navega(): Promise<void> {
     window.scrollTo(0, 0);
   } catch (e) {
     if (minha !== navegacao) return;
-    if (e instanceof ErroDaApi && e.status === 401) { mostraEntrar(); return; }
+    if (e instanceof ErroDaApi && [401, 403, 503].includes(e.status)) { mostraEntrar(e); return; }
     tela.innerHTML = html`<div class="aviso erro" role="alert">${(e as Error).message}</div>`.texto;
   }
 }
 
-function mostraEntrar(): void {
+/**
+ * O login é do Cloudflare Access, antes de a tela carregar. Se a API recusar mesmo assim,
+ * é sessão expirada (401: recarregar leva ao login) ou conta de fora da casa (403).
+ */
+function mostraEntrar(erro: ErroDaApi): void {
   nav.hidden = true;
-  const dev = import.meta.env.DEV;
+  const expirou = erro.status === 401;
   tela.innerHTML = html`<div class="entrar"><div class="cartao">
     ${icone('panela', 40)}
     <h1>Nossa Cozinha</h1>
-    <p class="sobre">Cardápio, compras e o preparo de domingo.</p>
-    <a class="botao" href="/auth/google">Entrar com Google</a>
-    ${dev ? html`<p class="sobre">Desenvolvimento: <a href="/auth/dev/rodnei">Rodnei</a> · <a href="/auth/dev/erika">Erika</a></p>` : ''}
+    <p class="sobre">${expirou ? 'Sua sessão expirou.' : erro.message}</p>
+    ${expirou
+      ? html`<a class="botao" href="/">Entrar de novo</a>`
+      : html`<a class="botao claro" href="/cdn-cgi/access/logout">Entrar com outra conta</a>`}
   </div></div>`.texto;
 }
 
@@ -76,7 +81,7 @@ async function iniciar(): Promise<void> {
   try {
     estado.eu = await api<Eu>('/eu');
   } catch (e) {
-    if (e instanceof ErroDaApi && e.status === 401) { mostraEntrar(); return; }
+    if (e instanceof ErroDaApi && [401, 403, 503].includes(e.status)) { mostraEntrar(e); return; }
     throw e;
   }
   window.addEventListener('hashchange', () => { void navega(); });

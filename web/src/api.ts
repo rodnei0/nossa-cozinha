@@ -16,7 +16,3 @@ export async function api<T>(caminho: string, metodo = 'GET', corpo?: unknown): 
   if (!r.ok) throw new ErroDaApi(r.status, dados?.erro ?? 'Algo deu errado. Tente de novo.');
   return dados as T;
 }
-
-export async function sair(): Promise<void> {
-  await fetch('/auth/sair', { method: 'POST', credentials: 'same-origin' });
-}

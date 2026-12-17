@@ -1,5 +1,7 @@
 packages:
   - web
-  - server
+  - worker
 onlyBuiltDependencies:
   - esbuild
+  - workerd
+  - sharp
