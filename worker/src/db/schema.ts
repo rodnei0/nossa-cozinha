@@ -83,6 +83,7 @@ export const semanas = sqliteTable('semanas', {
 });
 
 /**
+ * Antiga grade de refeições (até a semana por blocos). Sem uso no código; fica pelo histórico das baixas.
  * Cada refeição da grade. `receitaId` é o prato (almoço) ou o lanche (janta); `acompanhamentos` é a lista
  * (JSON) de receitas-base e saladas do almoço. Sem prato, o almoço é montado só com bases.
  * Numa mesma célula há uma refeição "ambos" ou uma de cada pessoa.
@@ -98,6 +99,24 @@ export const refeicoes = sqliteTable('refeicoes', {
   fixada: integer('fixada', { mode: 'boolean' }).notNull().default(false),
   comidaEm: text('comida_em'),
 }, (t) => [uniqueIndex('refeicoes_unica').on(t.semanaId, t.dia, t.momento, t.pessoa)]);
+
+/** Blocos da semana: o que se faz no domingo e quantas porções. A roleta sorteia; a tela troca e ajusta. */
+export const blocos = sqliteTable('blocos', {
+  semanaId: integer('semana_id').notNull().references(() => semanas.id, { onDelete: 'cascade' }),
+  receitaId: integer('receita_id').notNull().references(() => receitas.id),
+  porcoes: integer('porcoes').notNull(),
+  fixado: integer('fixado', { mode: 'boolean' }).notNull().default(false),
+}, (t) => [primaryKey({ columns: [t.semanaId, t.receitaId] })]);
+
+/** Refeições comidas (o que a roleta sorteou e foi para o prato). `receitas` é a lista (JSON) de ids. */
+export const comidas = sqliteTable('comidas', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  data: text('data').notNull(),
+  momento: text('momento').notNull(),
+  pessoa: text('pessoa').notNull(),
+  receitas: text('receitas').notNull().default('[]'),
+  em: text('em').notNull(),
+});
 
 /**
  * Lista de compras da semana, gerada ao aprovar. Itens do cardápio têm `ingredienteId`;
@@ -115,17 +134,6 @@ export const compras = sqliteTable('compras', {
   zeroLactose: integer('zero_lactose', { mode: 'boolean' }).notNull().default(false),
   comprado: integer('comprado', { mode: 'boolean' }).notNull().default(false),
   receitas: text('receitas').notNull().default('[]'),
-});
-
-/**
- * Receitas novas que a IA propôs. Só viram receita depois de aprovadas na tela.
- * `dados` é a ReceitaNova (JSON) já com os ids dos ingredientes.
- */
-export const propostas = sqliteTable('propostas', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  dados: text('dados').notNull(),
-  motivo: text('motivo'),
-  criadaEm: text('criada_em').notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 
 /** Roteiro do domingo: os passos das receitas da semana, na ordem de fazer. Criado ao abrir o roteiro. */
@@ -161,6 +169,7 @@ export const porcoes = sqliteTable('porcoes', {
 export const baixas = sqliteTable('baixas', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   refeicaoId: integer('refeicao_id').references(() => refeicoes.id, { onDelete: 'cascade' }),
+  comidaId: integer('comida_id').references(() => comidas.id, { onDelete: 'cascade' }),
   porcaoId: integer('porcao_id').notNull().references(() => porcoes.id, { onDelete: 'cascade' }),
   quantidade: integer('quantidade').notNull(),
   em: text('em').notNull(),

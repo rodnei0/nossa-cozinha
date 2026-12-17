@@ -27,7 +27,7 @@ O plano completo está em [`docs/especificacao.md`](docs/especificacao.md) e as 
 
 A migração `0002_semana.sql` cria as tabelas `passos`, `semanas`, `refeicoes` e `compras` e a coluna `receitas.papel`. A `0003_preparo.sql` traz quantidades, papéis e passos, gerada de `worker/src/dados/preparo.ts` por `pnpm --filter worker preparo`: só preenche o que ainda está vazio, então não desfaz o que vocês mudarem pela tela.
 
-## Entrega 3: sugestões com IA
+## Entrega 3: sugestões com IA (substituída pela roleta)
 
 - **Sugerir de novo**: o Gemini monta a semana inteira seguindo as regras (almoço com arroz, feijão, proteína, legume e salada; janta lanche; limite de lactose do Rodnei; 1 doce; até 3 refeições com a mesma proteína; nada de fígado e beterraba; sem repetir prato da semana passada). Ele recebe o banco de receitas e as duas últimas semanas. As refeições marcadas como **fixo** não mudam.
 - **Pedido livre**: um texto como "essa semana quero cabotiá" vai junto com o pedido.
@@ -50,12 +50,21 @@ No computador, ponha `GEMINI_API_KEY=...` no `.dev.vars` (que não vai para o Gi
 - **Congelador**: ingredientes-base em quadradinhos (zerados aparecem como "acabou"), pratos e lanches prontos, o que está na geladeira, e aviso do que vence nos próximos 30 dias. Toque num item para dar baixa ou ajustar a contagem de cada lote. Dá para pôr no congelador o que foi feito fora do domingo.
 - **Montar refeição com o que tem**: escolhe arroz, feijão ou lentilha, proteína e legume entre o que tem porção para os dois (ou para um) e dá baixa em tudo.
 - **Hoje**: marcar como comido dá baixa no estoque (desfazer devolve). À noite, o cartão "passe para a geladeira" lista o que sai do congelador para as refeições de amanhã. No domingo, o cartão abre o roteiro.
-- A IA agora recebe o estoque do congelador ao sugerir a semana.
+- (A IA, que recebia o estoque, saiu na roleta.) "Montar refeição com o que tem" e "marcar como comido" viraram a roleta do Hoje.
 
 ## Receitas novas e "Para experimentar"
 
 - **Banco revisado**: entram mandioca cozida, batata assada na airfryer, feijão preto, feijão vermelho, vagem refogada, pernil assado, lombo suíno assado e picanha suína na airfryer. Lentilha, panqueca e bolo de banana saem: foram arquivadas e as semanas antigas continuam mostrando essas receitas. Migração `0006_receitas_roleta.sql`, gerada de `worker/src/dados/receitas-roleta.ts` por `pnpm --filter worker receitas-roleta`.
 - **Aba "Para experimentar"** (em Receitas): 24 receitas parecidas com as de vocês, achadas no TudoGostoso e na Receiteria, cada uma com ingredientes por porção, modo de preparo e o link da receita original. Os ingredientes que vocês ainda não usam aparecem em negrito. Elas ficam fora das sugestões até vocês tocarem em **Já fiz**; aí passam para o dia a dia. Não gostou? Arquive. As quantidades são as da fonte divididas pelo rendimento, e "a gosto" virou um valor pequeno de referência. Confira antes da primeira vez. Migrações `0007_receitas_nova_fonte.sql` (colunas `nova` e `fonte`) e `0008_receitas_para_experimentar.sql`, gerada de `worker/src/dados/receitas-pesquisa.ts` por `pnpm --filter worker receitas-pesquisa`.
+
+## Roleta: semana em blocos, sem IA
+
+A semana deixou de ser uma grade de 10 refeições. No domingo vocês preparam **blocos**: 1 ou 2 proteínas, um carboidrato, feijão (opcional), legumes (opcional), uma salada, 1 ou 2 lanches para as jantas e um doce (opcional). No dia a dia, a roleta monta o prato com o que está pronto.
+
+- **Semana → Gerar semana**: a roleta sorteia os blocos sem repetir a semana passada, pulando o que já tem bastante no congelador e, se der, o que contém lactose. Receitas favoritas saem com mais frequência; as "para experimentar" nunca saem sozinhas (escolha à mão, se quiser). Em cada bloco: ✦ troca por outra da mesma categoria, ☆ fixa (gerar de novo não mexe nele), × tira, e − / + mudam as porções (começa com as 10 refeições divididas entre os blocos da categoria). **Aprovar** gera a lista de compras (blocos × porções) e o roteiro do domingo, como antes.
+- **Hoje → O que vamos comer?**: escolha almoço ou janta e para quem (os dois, Rodnei ou Erika). A roleta sorteia um de cada (carboidrato, feijão, proteína, legume e salada no almoço; um lanche na janta) entre o que tem porção para todos, preferindo o que vence nos próximos 7 dias e evitando o que foi comido desde ontem. ✦ troca só aquele item; **Girar de novo** sorteia tudo. **Vamos comer isso** dá baixa no estoque (dá para desfazer em "Comido hoje"). Se tiver algo com lactose, aparece o lembrete da lactase. À noite, **Para amanhã** sorteia o almoço de amanhã só com o que está no congelador, para passar para a geladeira.
+- **A IA saiu.** Nada mais chama o Gemini. Se quiser, apague o secret `GEMINI_API_KEY` no painel da Cloudflare (Worker `nossa-cozinha` → Settings → Variables and Secrets).
+- Banco: migração `0009_blocos_e_comidas.sql` (tabelas `blocos` e `comidas`, coluna `baixas.comida_id`) e `0010_sem_propostas.sql` (tira a tabela das receitas propostas pela IA). A tabela `refeicoes` e a coluna `semanas.doce_receita_id` ficam no banco sem uso.
 
 ## App no celular (PWA)
 

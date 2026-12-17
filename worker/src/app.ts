@@ -9,17 +9,12 @@ import {
 import { conectar, type Db } from './db/index.js';
 import { moradores } from './db/schema.js';
 import {
-  LIMITE_INICIAL, aprovarSemana, apagarAvulso, criarAvulso, definirDoce, lerAvulso, lerHoje, lerRefeicaoNova, lerSegunda,
-  lerSemana, listarCompras, marcarComprado, publica, reabrirSemana, salvarRefeicao, tirarRefeicao,
+  LIMITE_INICIAL, aprovarSemana, apagarAvulso, criarAvulso, fixarBloco, gerarSemana, lerAvulso, lerBlocoNovo, lerHoje, lerSegunda,
+  lerSemana, listarCompras, marcarComprado, publica, reabrirSemana, salvarBloco, tirarBloco, trocarBloco,
 } from './semana.js';
-import { DIAS, MOMENTOS, PESSOAS, type Dia, type Momento, type Pessoa } from '../../comum/tipos.js';
 import {
-  ErroIa, aprovarProposta, geminiDe, listarModelos, listarPropostas, recusarProposta, sugerirAlternativas, sugerirSemana,
-} from './ia.js';
-import { fixarRefeicao } from './semana.js';
-import {
-  adicionarLote, ajustarLote, concluirPasso, finalizarDomingo, iniciarPasso, lerDomingo, listarEstoque, marcarComida,
-  montarComEstoque, segundaDoDomingo,
+  adicionarLote, ajustarLote, comer, concluirPasso, desfazerComida, finalizarDomingo, iniciarPasso, lerComidaNova, lerDomingo,
+  listarEstoque, segundaDoDomingo,
 } from './estoque.js';
 
 type Contexto = { Bindings: Ambiente; Variables: { db: Db; morador: Morador } };
@@ -41,7 +36,6 @@ export const app = new Hono<Contexto>().basePath('/api');
 
 app.onError((err, c) => {
   if (err instanceof Invalido) return c.json({ erro: err.message }, 400);
-  if (err instanceof ErroIa) return c.json({ erro: err.message }, err.status);
   console.error(err);
   return c.json({ erro: 'Erro no servidor.' }, 500);
 });
@@ -135,30 +129,44 @@ app.get('/hoje', async (c) => c.json(await lerHoje(c.var.db, c.env.FUSO ?? 'Amer
 
 app.get('/semanas/:segunda', async (c) => c.json(publica(await lerSemana(c.var.db, lerSegunda(c.req.param('segunda'))))));
 
-app.put('/semanas/:segunda/refeicoes', async (c) =>
-  c.json(await salvarRefeicao(c.var.db, lerSegunda(c.req.param('segunda')), lerRefeicaoNova(await corpo(c)))));
+/** "Gerar semana": a roleta sorteia os blocos que não estão fixados. */
+app.post('/semanas/:segunda/gerar', async (c) => c.json(await gerarSemana(c.var.db, lerSegunda(c.req.param('segunda')))));
 
-app.delete('/semanas/:segunda/refeicoes/:dia/:momento/:pessoa', async (c) => {
-  const dia = Number(c.req.param('dia'));
-  if (!DIAS.includes(dia as Dia)) return c.json({ erro: 'Dia inválido.' }, 400);
-  return c.json(await tirarRefeicao(c.var.db, lerSegunda(c.req.param('segunda')), dia as Dia, c.req.param('momento'), c.req.param('pessoa')));
+app.put('/semanas/:segunda/blocos', async (c) =>
+  c.json(await salvarBloco(c.var.db, lerSegunda(c.req.param('segunda')), lerBlocoNovo(await corpo(c)))));
+
+app.delete('/semanas/:segunda/blocos/:receita', async (c) => {
+  const id = idDe(c.req.param('receita'));
+  if (!id) return c.json({ erro: 'Receita inválida.' }, 400);
+  return c.json(await tirarBloco(c.var.db, lerSegunda(c.req.param('segunda')), id));
 });
 
-app.put('/semanas/:segunda/doce', async (c) => {
-  const id = ((await corpo(c)) as { receitaId?: unknown } | null)?.receitaId ?? null;
-  if (id !== null && !Number.isInteger(id)) return c.json({ erro: 'Receita inválida.' }, 400);
-  return c.json(await definirDoce(c.var.db, lerSegunda(c.req.param('segunda')), id as number | null));
+app.patch('/semanas/:segunda/blocos/:receita/fixado', async (c) => {
+  const id = idDe(c.req.param('receita'));
+  const fixado = ((await corpo(c)) as { fixado?: unknown } | null)?.fixado;
+  if (!id) return c.json({ erro: 'Receita inválida.' }, 400);
+  if (typeof fixado !== 'boolean') return c.json({ erro: 'Diga se fica fixado.' }, 400);
+  return c.json(await fixarBloco(c.var.db, lerSegunda(c.req.param('segunda')), id, fixado));
+});
+
+/** Roleta de um bloco só: troca por outra receita da mesma categoria. */
+app.post('/semanas/:segunda/blocos/:receita/trocar', async (c) => {
+  const id = idDe(c.req.param('receita'));
+  if (!id) return c.json({ erro: 'Receita inválida.' }, 400);
+  return c.json(await trocarBloco(c.var.db, lerSegunda(c.req.param('segunda')), id));
 });
 
 app.post('/semanas/:segunda/aprovar', async (c) => c.json(await aprovarSemana(c.var.db, lerSegunda(c.req.param('segunda')), new Date())));
 
 app.post('/semanas/:segunda/reabrir', async (c) => c.json(await reabrirSemana(c.var.db, lerSegunda(c.req.param('segunda')))));
 
-app.patch('/refeicoes/:id/comida', async (c) => {
+/* ---------- roleta do dia a dia ---------- */
+
+app.post('/comidas', async (c) => c.json(await comer(c.var.db, lerComidaNova(await corpo(c)), c.env.FUSO ?? 'America/Cuiaba', new Date()), 201));
+
+app.delete('/comidas/:id', async (c) => {
   const id = idDe(c.req.param('id'));
-  const comida = ((await corpo(c)) as { comida?: unknown } | null)?.comida;
-  if (typeof comida !== 'boolean') return c.json({ erro: 'Diga se foi comida.' }, 400);
-  if (!id || !(await marcarComida(c.var.db, id, comida, new Date()))) return c.json({ erro: 'Refeição não encontrada.' }, 404);
+  if (!id || !(await desfazerComida(c.var.db, id))) return c.json({ erro: 'Refeição não encontrada.' }, 404);
   return c.body(null, 204);
 });
 
@@ -182,50 +190,6 @@ app.delete('/compras/:id', async (c) => {
   if (!id || !(await apagarAvulso(c.var.db, id))) return c.json({ erro: 'Item avulso não encontrado.' }, 404);
   return c.body(null, 204);
 });
-
-app.patch('/semanas/:segunda/refeicoes/:dia/:momento/:pessoa/fixada', async (c) => {
-  const dia = Number(c.req.param('dia'));
-  const fixada = ((await corpo(c)) as { fixada?: unknown } | null)?.fixada;
-  if (!DIAS.includes(dia as Dia)) return c.json({ erro: 'Dia inválido.' }, 400);
-  if (typeof fixada !== 'boolean') return c.json({ erro: 'Diga se fica fixada.' }, 400);
-  return c.json(await fixarRefeicao(c.var.db, lerSegunda(c.req.param('segunda')), dia as Dia, c.req.param('momento'), c.req.param('pessoa'), fixada));
-});
-
-/* ---------- IA ---------- */
-
-app.post('/semanas/:segunda/sugerir', async (c) => {
-  const segunda = lerSegunda(c.req.param('segunda'));
-  const pedido = ((await corpo(c)) as { pedido?: unknown } | null)?.pedido;
-  if (pedido !== undefined && pedido !== null && (typeof pedido !== 'string' || pedido.length > 300)) {
-    return c.json({ erro: 'O pedido pode ter até 300 letras.' }, 400);
-  }
-  return c.json(await sugerirSemana(c.var.db, geminiDe(c.env), segunda, typeof pedido === 'string' && pedido.trim() ? pedido.trim() : null));
-});
-
-app.post('/semanas/:segunda/alternativas', async (c) => {
-  const segunda = lerSegunda(c.req.param('segunda'));
-  const b = ((await corpo(c)) ?? {}) as { dia?: unknown; momento?: unknown; pessoa?: unknown };
-  if (!DIAS.includes(b.dia as Dia) || !MOMENTOS.includes(b.momento as Momento) || !PESSOAS.includes(b.pessoa as Pessoa)) {
-    return c.json({ erro: 'Diga o dia, a refeição e para quem.' }, 400);
-  }
-  return c.json(await sugerirAlternativas(c.var.db, geminiDe(c.env), segunda, { dia: b.dia as Dia, momento: b.momento as Momento, pessoa: b.pessoa as Pessoa }));
-});
-
-app.get('/propostas', async (c) => c.json(await listarPropostas(c.var.db)));
-
-app.post('/propostas/:id/aprovar', async (c) => {
-  const id = idDe(c.req.param('id'));
-  const r = id ? await aprovarProposta(c.var.db, id) : null;
-  return r ? c.json(r, 201) : c.json({ erro: 'Proposta não encontrada.' }, 404);
-});
-
-app.delete('/propostas/:id', async (c) => {
-  const id = idDe(c.req.param('id'));
-  if (!id || !(await recusarProposta(c.var.db, id))) return c.json({ erro: 'Proposta não encontrada.' }, 404);
-  return c.body(null, 204);
-});
-
-app.get('/ia/modelos', async (c) => c.json({ atual: c.env.GEMINI_MODELO ?? null, disponiveis: await listarModelos(c.env) }));
 
 /* ---------- domingo ---------- */
 
@@ -256,4 +220,3 @@ app.patch('/estoque/:id', async (c) => {
   if (!id || !(await ajustarLote(c.var.db, id, q))) return c.json({ erro: 'Lote não encontrado.' }, 404);
   return c.json(await listarEstoque(c.var.db));
 });
-app.post('/estoque/montar', async (c) => c.json(await montarComEstoque(c.var.db, await corpo(c), new Date())));

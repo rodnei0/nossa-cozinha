@@ -64,6 +64,20 @@
       "when": 1797546681663,
       "tag": "0008_receitas_para_experimentar",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1797547512381,
+      "tag": "0009_blocos_e_comidas",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797547519252,
+      "tag": "0010_sem_propostas",
+      "breakpoints": true
     }
   ]
 }

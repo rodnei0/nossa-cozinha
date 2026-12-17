@@ -1,33 +1,29 @@
-/** Semana de cardápio, refeições e lista de compras: leitura, regras e gravação. */
+/** Semana por blocos (o que se faz no domingo), roleta da semana e lista de compras. */
 import { and, asc, eq, isNotNull, isNull } from 'drizzle-orm';
-import { dataNoFuso, ehSegunda, segundaDe, sequenciaDeDomingos } from '../../comum/datas.js';
+import { dataNoFuso, ehSegunda, segundaDe, sequenciaDeDomingos, somaDias } from '../../comum/datas.js';
 import {
-  errosNovos, impedimentosDeAprovar, nomeNaLista, somarCompras, validarSemana,
-  type EntradaDaSemana, type RefeicaoDaRegra,
+  BLOCOS_POR_CATEGORIA, categoriaDaReceita, impedimentosDeAprovar, nomeNaLista, porcoesDosBlocos, porcoesSugeridas,
+  somarCompras, sortearSemana, sortearTroca, validarBlocos, type Aleatorio,
 } from '../../comum/regras.js';
 import {
-  DIAS, LACTOSES, LOJAS, MOMENTOS, PESSOAS, SECOES, STATUS_SEMANA,
-  type Dia, type Hoje, type ItemAvulso, type ItemDeCompra, type Morador, type RefeicaoDaSemana, type RefeicaoNova, type Semana,
+  LACTOSES, LOJAS, NOMES_CATEGORIA, SECOES, STATUS_SEMANA,
+  type Bloco, type Hoje, type ItemAvulso, type ItemDeCompra, type Morador, type Semana,
 } from '../../comum/tipos.js';
 import { Invalido, escolha, listarReceitas } from './cardapio.js';
 import { emPedacos, type Db } from './db/index.js';
-import { compras, ingredientes, moradores, refeicoes, semanas } from './db/schema.js';
-import { paraDescongelar } from './estoque.js';
+import { blocos, compras, ingredientes, moradores, porcoes, semanas } from './db/schema.js';
+import { comidasDoDia, recentes } from './estoque.js';
 
 /** Limite inicial de refeições "contém lactose" por semana. Depois de criado o morador, vale o do banco. */
 export const LIMITE_INICIAL: Record<string, number> = { rodnei: 1 };
+
+/** Porções de um bloco: de 1 a 40. */
+const MAX_PORCOES = 40;
 
 export function lerSegunda(v: string | undefined): string {
   if (!v || !ehSegunda(v)) throw new Invalido('A semana é indicada pela data da segunda-feira (AAAA-MM-DD).');
   return v;
 }
-
-const lista = (json: string): number[] => {
-  try {
-    const v: unknown = JSON.parse(json);
-    return Array.isArray(v) ? v.filter((x): x is number => Number.isInteger(x)) : [];
-  } catch { return []; }
-};
 
 const textos = (json: string): string[] => {
   try {
@@ -45,38 +41,29 @@ async function limites(db: Db): Promise<Record<Morador, number | null>> {
   return { rodnei: de('rodnei'), erika: de('erika') };
 }
 
-const paraRefeicao = (r: typeof refeicoes.$inferSelect): RefeicaoDaSemana => ({
-  id: r.id,
-  dia: r.dia as Dia,
-  momento: escolha(MOMENTOS, r.momento, 'Momento'),
-  pessoa: escolha(PESSOAS, r.pessoa, 'Pessoa'),
-  receitaId: r.receitaId,
-  acompanhamentos: lista(r.acompanhamentos),
-  fixada: r.fixada,
-  comidaEm: r.comidaEm,
-});
-
-const idsUsados = (refs: RefeicaoDaRegra[], doce: number | null): number[] =>
-  [...new Set([...refs.flatMap((r) => [r.receitaId, ...r.acompanhamentos]), doce].filter((x): x is number => x !== null))];
+async function blocosDe(db: Db, semanaId: number | undefined): Promise<Bloco[]> {
+  if (semanaId === undefined) return [];
+  const linhas = await db.select().from(blocos).where(eq(blocos.semanaId, semanaId)).orderBy(asc(blocos.receitaId));
+  return linhas.map((b) => ({ receitaId: b.receitaId, porcoes: b.porcoes, fixado: b.fixado }));
+}
 
 /** A semana da segunda indicada. Se ainda não existe, volta um rascunho vazio (nada é gravado). */
 export async function lerSemana(db: Db, segunda: string): Promise<Semana & { id: number | null }> {
-  const [s] = await db.select().from(semanas).where(eq(semanas.segunda, segunda));
-  const refs = s
-    ? (await db.select().from(refeicoes).where(eq(refeicoes.semanaId, s.id)).orderBy(asc(refeicoes.dia), asc(refeicoes.momento))).map(paraRefeicao)
-    : [];
-  const doce = s?.doceReceitaId ?? null;
-  const [receitasUsadas, lim] = await Promise.all([listarReceitas(db, idsUsados(refs, doce), true), limites(db)]);
+  const [[s], [antes]] = await Promise.all([
+    db.select().from(semanas).where(eq(semanas.segunda, segunda)),
+    db.select({ id: semanas.id }).from(semanas).where(eq(semanas.segunda, somaDias(segunda, -7))),
+  ]);
+  const [meus, passados, lim] = await Promise.all([blocosDe(db, s?.id), blocosDe(db, antes?.id), limites(db)]);
   return {
     id: s?.id ?? null,
     segunda,
     status: s ? escolha(STATUS_SEMANA, s.status, 'Status') : 'rascunho',
-    doceReceitaId: doce,
     aprovadaEm: s?.aprovadaEm ?? null,
     domingoFeitoEm: s?.domingoFeitoEm ?? null,
-    refeicoes: refs,
-    receitas: receitasUsadas,
+    blocos: meus,
+    receitas: await listarReceitas(db, meus.map((b) => b.receitaId), true),
     limites: lim,
+    semanaPassada: passados.map((b) => b.receitaId),
   };
 }
 
@@ -93,111 +80,113 @@ const soRascunho = (s: { status: string }) => {
   if (s.status !== 'rascunho') throw new Invalido('O cardápio desta semana já foi aprovado. Reabra para mudar.');
 };
 
-/** Confere as regras com a mudança aplicada. Só recusa erros que a mudança criou. */
-async function conferir(db: Db, antes: Semana, depois: Pick<EntradaDaSemana, 'refeicoes' | 'doceReceitaId'>): Promise<void> {
-  const receitasDepois = await listarReceitas(db, idsUsados(depois.refeicoes, depois.doceReceitaId), true);
-  const ids = new Set(receitasDepois.map((r) => r.id));
-  if (idsUsados(depois.refeicoes, depois.doceReceitaId).some((id) => !ids.has(id))) throw new Invalido('Receita não encontrada.');
-  const p0 = validarSemana({ refeicoes: antes.refeicoes, doceReceitaId: antes.doceReceitaId, receitas: antes.receitas, limites: antes.limites });
-  const p1 = validarSemana({ ...depois, receitas: receitasDepois, limites: antes.limites });
-  const novos = errosNovos(p0, p1);
-  if (novos.length) throw new Invalido(novos[0]!.mensagem);
+/** Porções no congelador por receita (o sorteio pula o que já tem bastante). */
+async function estoquePorReceita(db: Db): Promise<Map<number, number>> {
+  const linhas = await db.select({ receitaId: porcoes.receitaId, quantidade: porcoes.quantidade }).from(porcoes)
+    .where(and(eq(porcoes.status, 'ativa'), eq(porcoes.local, 'congelador')));
+  const m = new Map<number, number>();
+  for (const l of linhas) m.set(l.receitaId, (m.get(l.receitaId) ?? 0) + l.quantidade);
+  return m;
 }
 
-export function lerRefeicaoNova(corpo: unknown): RefeicaoNova {
-  const c = (corpo ?? {}) as Record<string, unknown>;
-  if (!DIAS.includes(c.dia as Dia)) throw new Invalido('Dia inválido.');
-  const receitaId = c.receitaId === null || c.receitaId === undefined ? null : c.receitaId;
-  if (receitaId !== null && !Number.isInteger(receitaId)) throw new Invalido('Receita inválida.');
-  const acomp = c.acompanhamentos ?? [];
-  if (!Array.isArray(acomp) || acomp.length > 8 || !acomp.every((x) => Number.isInteger(x))) throw new Invalido('Acompanhamentos inválidos.');
-  if (new Set(acomp).size !== acomp.length) throw new Invalido('Um acompanhamento está repetido.');
-  return {
-    dia: c.dia as Dia,
-    momento: escolha(MOMENTOS, c.momento, 'Momento'),
-    pessoa: escolha(PESSOAS, c.pessoa, 'Pessoa'),
-    receitaId: receitaId as number | null,
-    acompanhamentos: acomp as number[],
-  };
-}
-
-/**
- * Põe a refeição na célula. "Os dois" substitui o que havia na célula; para uma pessoa só,
- * a outra fica com o que já tinha (se era "os dois", passa a ser só dela).
- */
-export async function salvarRefeicao(db: Db, segunda: string, nova: RefeicaoNova): Promise<Semana> {
-  const antes = await lerSemana(db, segunda);
-  soRascunho(antes);
-  const mesmaCelula = (r: RefeicaoDaRegra) => r.dia === nova.dia && r.momento === nova.momento;
-  const daCelula = antes.refeicoes.filter(mesmaCelula);
-  // Mesmo prato de antes: mantém fixada e "comida".
-  const anterior = daCelula.find((r) => r.pessoa === nova.pessoa && r.receitaId === nova.receitaId);
-  const celula: (RefeicaoNova & { fixada: boolean; comidaEm: string | null })[] = [
-    { ...nova, fixada: anterior?.fixada ?? false, comidaEm: anterior?.comidaEm ?? null },
-  ];
-  if (nova.pessoa !== 'ambos') {
-    const outra: Morador = nova.pessoa === 'rodnei' ? 'erika' : 'rodnei';
-    const fica = daCelula.find((r) => r.pessoa === outra) ?? daCelula.find((r) => r.pessoa === 'ambos');
-    if (fica) celula.push({ ...fica, pessoa: outra });
-  }
-  const depois = [...antes.refeicoes.filter((r) => !mesmaCelula(r)), ...celula];
-  await conferir(db, antes, { refeicoes: depois, doceReceitaId: antes.doceReceitaId });
-
-  const semanaId = antes.id ?? await garantirSemana(db, segunda);
+/** Grava a lista de blocos da semana inteira de uma vez. */
+async function gravarBlocos(db: Db, semanaId: number, lista: Bloco[]): Promise<void> {
   await db.batch([
-    db.delete(refeicoes).where(and(eq(refeicoes.semanaId, semanaId), eq(refeicoes.dia, nova.dia), eq(refeicoes.momento, nova.momento))),
-    db.insert(refeicoes).values(celula.map((r) => ({
-      semanaId, dia: r.dia, momento: r.momento, pessoa: r.pessoa, receitaId: r.receitaId,
-      acompanhamentos: JSON.stringify(r.acompanhamentos), fixada: r.fixada, comidaEm: r.comidaEm,
-    }))),
+    db.delete(blocos).where(eq(blocos.semanaId, semanaId)),
+    ...emPedacos(lista.map((b) => ({ semanaId, ...b })), blocos).map((p) => db.insert(blocos).values(p)),
   ]);
-  return publica(await lerSemana(db, segunda));
 }
 
-/** Esvazia a célula (ou só a parte de uma pessoa). */
-export async function tirarRefeicao(db: Db, segunda: string, dia: Dia, momento: string, pessoa: string): Promise<Semana> {
-  const antes = await lerSemana(db, segunda);
-  soRascunho(antes);
-  if (antes.id === null) return publica(antes);
-  await db.delete(refeicoes).where(and(
-    eq(refeicoes.semanaId, antes.id), eq(refeicoes.dia, dia),
-    eq(refeicoes.momento, escolha(MOMENTOS, momento, 'Momento')), eq(refeicoes.pessoa, escolha(PESSOAS, pessoa, 'Pessoa')),
-  ));
-  return publica(await lerSemana(db, segunda));
-}
-
-/** Fixar: a IA não troca a refeição quando sugere a semana de novo. */
-export async function fixarRefeicao(db: Db, segunda: string, dia: Dia, momento: string, pessoa: string, fixada: boolean): Promise<Semana> {
+/** "Gerar semana": a roleta sorteia os blocos que não estão fixados. */
+export async function gerarSemana(db: Db, segunda: string, aleatorio: Aleatorio = Math.random): Promise<Semana> {
   const s = await lerSemana(db, segunda);
   soRascunho(s);
-  const r = s.id === null ? [] : await db.update(refeicoes).set({ fixada }).where(and(
-    eq(refeicoes.semanaId, s.id), eq(refeicoes.dia, dia),
-    eq(refeicoes.momento, escolha(MOMENTOS, momento, 'Momento')), eq(refeicoes.pessoa, escolha(PESSOAS, pessoa, 'Pessoa')),
-  )).returning({ id: refeicoes.id });
-  if (!r.length) throw new Invalido('Refeição não encontrada.');
+  const [todas, estoque] = await Promise.all([listarReceitas(db), estoquePorReceita(db)]);
+  const lista = sortearSemana({ receitas: todas, atuais: s.blocos, semanaPassada: s.semanaPassada, estoque }, aleatorio);
+  await gravarBlocos(db, s.id ?? await garantirSemana(db, segunda), lista);
   return publica(await lerSemana(db, segunda));
 }
 
-export async function definirDoce(db: Db, segunda: string, receitaId: number | null): Promise<Semana> {
-  const antes = await lerSemana(db, segunda);
-  soRascunho(antes);
-  await conferir(db, antes, { refeicoes: antes.refeicoes, doceReceitaId: receitaId });
-  const semanaId = antes.id ?? await garantirSemana(db, segunda);
-  await db.update(semanas).set({ doceReceitaId: receitaId }).where(eq(semanas.id, semanaId));
+/** Troca um bloco por outro da mesma categoria, sorteado. As porções ficam. */
+export async function trocarBloco(db: Db, segunda: string, receitaId: number, aleatorio: Aleatorio = Math.random): Promise<Semana> {
+  const s = await lerSemana(db, segunda);
+  soRascunho(s);
+  const bloco = s.blocos.find((b) => b.receitaId === receitaId);
+  if (!bloco || s.id === null) throw new Invalido('Esse bloco não está na semana.');
+  const todas = await listarReceitas(db, undefined);
+  const daSemana = s.receitas.filter((r) => !todas.some((t) => t.id === r.id));
+  const novo = sortearTroca(receitaId, { receitas: [...todas, ...daSemana], atuais: s.blocos, semanaPassada: s.semanaPassada }, aleatorio);
+  if (novo === null) throw new Invalido('Não há outra receita dessa categoria para trocar.');
+  await gravarBlocos(db, s.id, s.blocos.map((b) => (b.receitaId === receitaId ? { receitaId: novo, porcoes: b.porcoes, fixado: false } : b)));
+  return publica(await lerSemana(db, segunda));
+}
+
+export function lerBlocoNovo(corpo: unknown): { receitaId: number; porcoes: number | null } {
+  const c = (corpo ?? {}) as Record<string, unknown>;
+  if (!Number.isInteger(c.receitaId)) throw new Invalido('Receita inválida.');
+  const p = c.porcoes;
+  if (p !== undefined && p !== null && !(Number.isInteger(p) && (p as number) >= 1 && (p as number) <= MAX_PORCOES)) {
+    throw new Invalido(`As porções vão de 1 a ${MAX_PORCOES}.`);
+  }
+  return { receitaId: c.receitaId as number, porcoes: (p as number | null | undefined) ?? null };
+}
+
+/**
+ * Põe um bloco na semana (ou muda as porções de um que já está). Sem porções, usa as sugeridas.
+ * Recusa o que a semana não comporta: receita sem categoria, bloqueada, arquivada ou categoria cheia.
+ */
+export async function salvarBloco(db: Db, segunda: string, novo: { receitaId: number; porcoes: number | null }): Promise<Semana> {
+  const s = await lerSemana(db, segunda);
+  soRascunho(s);
+  const [r] = await listarReceitas(db, [novo.receitaId], true);
+  if (!r) throw new Invalido('Receita não encontrada.');
+  const categoria = categoriaDaReceita(r);
+  if (!categoria) throw new Invalido(`"${r.nome}" é ingrediente de outras receitas, não um bloco da semana.`);
+  if (r.arquivada) throw new Invalido(`"${r.nome}" foi arquivada.`);
+  if (r.itens.some((i) => i.bloqueado)) throw new Invalido(`"${r.nome}" leva um ingrediente bloqueado.`);
+  const existente = s.blocos.find((b) => b.receitaId === r.id);
+  const daCategoria = s.blocos.filter((b) => {
+    const x = s.receitas.find((y) => y.id === b.receitaId);
+    return x && categoriaDaReceita(x) === categoria;
+  });
+  if (!existente && daCategoria.length >= BLOCOS_POR_CATEGORIA[categoria].max) {
+    throw new Invalido(`Já tem ${daCategoria.length} em ${NOMES_CATEGORIA[categoria].toLowerCase()}. Tire um antes.`);
+  }
+  const porcoes = novo.porcoes ?? existente?.porcoes ?? porcoesSugeridas(categoria, daCategoria.length + 1);
+  const semanaId = s.id ?? await garantirSemana(db, segunda);
+  await db.insert(blocos).values({ semanaId, receitaId: r.id, porcoes, fixado: existente?.fixado ?? false })
+    .onConflictDoUpdate({ target: [blocos.semanaId, blocos.receitaId], set: { porcoes } });
+  return publica(await lerSemana(db, segunda));
+}
+
+export async function tirarBloco(db: Db, segunda: string, receitaId: number): Promise<Semana> {
+  const s = await lerSemana(db, segunda);
+  soRascunho(s);
+  if (s.id !== null) await db.delete(blocos).where(and(eq(blocos.semanaId, s.id), eq(blocos.receitaId, receitaId)));
+  return publica(await lerSemana(db, segunda));
+}
+
+/** Fixar: "Gerar semana" não troca o bloco. */
+export async function fixarBloco(db: Db, segunda: string, receitaId: number, fixado: boolean): Promise<Semana> {
+  const s = await lerSemana(db, segunda);
+  soRascunho(s);
+  const r = s.id === null ? [] : await db.update(blocos).set({ fixado })
+    .where(and(eq(blocos.semanaId, s.id), eq(blocos.receitaId, receitaId))).returning({ id: blocos.receitaId });
+  if (!r.length) throw new Invalido('Esse bloco não está na semana.');
   return publica(await lerSemana(db, segunda));
 }
 
 /**
- * Aprovar: confere a semana completa e gera a lista de compras do cardápio.
+ * Aprovar: confere as regras e gera a lista de compras dos blocos × porções.
  * Itens que já estavam marcados como comprados continuam marcados; os avulsos ficam.
  */
 export async function aprovarSemana(db: Db, segunda: string, agora: Date): Promise<Semana> {
   const s = await lerSemana(db, segunda);
   soRascunho(s);
-  const impedimentos = impedimentosDeAprovar(s);
-  if (impedimentos.length || s.id === null) throw new Invalido(impedimentos[0] ?? 'Monte o cardápio antes de aprovar.');
+  const impedimentos = impedimentosDeAprovar(s.blocos, validarBlocos(s.blocos, s.receitas, s.semanaPassada, s.limites));
+  if (impedimentos.length || s.id === null) throw new Invalido(impedimentos[0] ?? 'Gere ou monte a semana antes de aprovar.');
   const todos = await db.select().from(ingredientes);
-  const linhas = somarCompras(s, todos.map((i) => ({
+  const linhas = somarCompras(porcoesDosBlocos(s.blocos), s.receitas, todos.map((i) => ({
     id: i.id, nome: i.nome, secao: escolha(SECOES, i.secao, 'Seção'), loja: escolha(LOJAS, i.loja, 'Loja'), lactose: escolha(LACTOSES, i.lactose, 'Lactose'),
   })));
   const antigas = await db.select().from(compras).where(and(eq(compras.semanaId, s.id), isNotNull(compras.ingredienteId)));
@@ -280,12 +269,11 @@ export async function apagarAvulso(db: Db, id: number): Promise<boolean> {
 
 export async function lerHoje(db: Db, fuso: string, agora: Date): Promise<Hoje> {
   const data = dataNoFuso(fuso, agora);
-  const [semana, feitas] = await Promise.all([
+  const [semana, feitas, comidas, ultimas] = await Promise.all([
     lerSemana(db, segundaDe(data)),
     db.select({ segunda: semanas.segunda }).from(semanas).where(isNotNull(semanas.domingoFeitoEm)),
+    comidasDoDia(db, data),
+    recentes(db, data),
   ]);
-  return {
-    data, semana: publica(semana), sequencia: sequenciaDeDomingos(feitas.map((f) => f.segunda), data),
-    descongelar: await paraDescongelar(db, data),
-  };
+  return { data, semana: publica(semana), sequencia: sequenciaDeDomingos(feitas.map((f) => f.segunda), data), comidas, recentes: ultimas };
 }

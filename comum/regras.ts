@@ -1,12 +1,16 @@
 /**
  * Regras do cardápio que valem no servidor e na tela.
- * Funções puras: testes em worker/test/regras.test.ts e worker/test/semana-regras.test.ts.
+ * Funções puras: testes em worker/test/regras.test.ts, worker/test/roleta-regras.test.ts e worker/test/domingo-regras.test.ts.
  */
+import { somaDias } from './datas.js';
 import {
-  DIAS, LACTOSES, MOMENTOS, MORADORES, NOMES_DIA, NOMES_MOMENTO, NOMES_PESSOA, PAPEIS,
-  type Dia, type Equipamento, type Lactose, type Loja, type Momento, type Morador, type Papel, type Pessoa, type Receita,
-  type RefeicaoNova, type Secao, type UnidadePorcao,
+  CATEGORIAS, LACTOSES, MORADORES, NOMES_CATEGORIA,
+  type Categoria, type Equipamento, type Lactose, type Loja, type Momento, type Morador, type Papel, type Pessoa, type Receita,
+  type Secao, type UnidadePorcao,
 } from './tipos.js';
+
+/** Quem come a refeição. */
+export const quemCome = (p: Pessoa): Morador[] => (p === 'ambos' ? [...MORADORES] : [p]);
 
 const peso = (l: Lactose) => LACTOSES.indexOf(l);
 
@@ -40,201 +44,272 @@ export function normaliza(texto: string): string {
   return texto.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim().replace(/\s+/g, ' ');
 }
 
-/* ---------- semana ---------- */
+/* ---------- semana por blocos e roleta ---------- */
 
-/** No máximo quantas refeições da semana podem ter a mesma proteína. */
-export const MAX_MESMA_PROTEINA = 3;
-/** Doces por semana. */
-export const MAX_DOCES = 1;
 /** Porções individuais de um doce na semana (uma por dia útil, para os dois). */
 export const PORCOES_DOCE = 10;
+/** Almoços e jantas da semana: 5 dias úteis × 2 pessoas. */
+export const REFEICOES_DA_SEMANA = 10;
 
-/** Receita como as regras precisam: tipo, refeição, lactose, papel e ingredientes (com seção e bloqueio). */
-export type ReceitaDaRegra = Pick<Receita, 'id' | 'nome' | 'tipo' | 'refeicao' | 'lactose' | 'papel' | 'arquivada'> & {
+/** Receita como as regras precisam: tipo, papel, lactose e ingredientes (com seção e bloqueio). */
+export type ReceitaDaRegra = Pick<Receita, 'id' | 'nome' | 'tipo' | 'refeicao' | 'lactose' | 'papel' | 'arquivada' | 'favorita' | 'nova'> & {
   itens: Pick<Receita['itens'][number], 'ingredienteId' | 'nome' | 'secao' | 'bloqueado' | 'lactose' | 'quantidade' | 'unidade'>[];
 };
 
-export type RefeicaoDaRegra = Pick<RefeicaoNova, 'dia' | 'momento' | 'pessoa' | 'receitaId' | 'acompanhamentos'>;
-
-export interface EntradaDaSemana {
-  refeicoes: RefeicaoDaRegra[];
-  doceReceitaId: number | null;
-  receitas: ReceitaDaRegra[];
-  limites: Record<Morador, number | null>;
-}
-
 export interface Problema {
-  /** Identifica o problema para comparar antes e depois de uma mudança. */
+  /** Identifica o problema (para a tela destacar o bloco). */
   chave: string;
   gravidade: 'erro' | 'aviso';
   mensagem: string;
-  dia?: Dia;
-  momento?: Momento;
-}
-
-const nomeDaCelula = (r: { dia: Dia; momento: Momento; pessoa?: Pessoa }) =>
-  `${NOMES_DIA[r.dia]}, ${NOMES_MOMENTO[r.momento].toLowerCase()}${r.pessoa && r.pessoa !== 'ambos' ? ` (${NOMES_PESSOA[r.pessoa]})` : ''}`;
-
-/** As receitas de uma refeição: o prato ou lanche e os acompanhamentos. */
-export function receitasDaRefeicao(r: RefeicaoDaRegra, porId: Map<number, ReceitaDaRegra>): ReceitaDaRegra[] {
-  return [r.receitaId, ...r.acompanhamentos].filter((id): id is number => id !== null)
-    .map((id) => porId.get(id)).filter((x): x is ReceitaDaRegra => !!x);
-}
-
-/** A etiqueta da refeição é a da receita mais pesada dela. */
-export function lactoseDaRefeicao(receitas: { lactose: Lactose }[]): Lactose {
-  return lactoseMinima(receitas);
-}
-
-/** Quem come a refeição. */
-export const quemCome = (p: Pessoa): Morador[] => (p === 'ambos' ? [...MORADORES] : [p]);
-
-/** Proteínas de uma refeição: os ingredientes do açougue das receitas dela, sem repetir. */
-export function proteinasDaRefeicao(receitas: ReceitaDaRegra[]): Map<number, string> {
-  const m = new Map<number, string>();
-  for (const r of receitas) for (const i of r.itens) if (i.secao === 'acougue') m.set(i.ingredienteId, i.nome);
-  return m;
-}
-
-/** Refeições "contém lactose" de cada morador na semana. */
-export function lactoseNaSemana(e: Pick<EntradaDaSemana, 'refeicoes' | 'receitas'>): Record<Morador, number> {
-  const porId = new Map(e.receitas.map((r) => [r.id, r]));
-  const conta: Record<Morador, number> = { rodnei: 0, erika: 0 };
-  for (const r of e.refeicoes) {
-    if (lactoseDaRefeicao(receitasDaRefeicao(r, porId)) !== 'contem') continue;
-    for (const m of quemCome(r.pessoa)) conta[m]++;
-  }
-  return conta;
-}
-
-/** O prato pode ser o principal do almoço (ou o lanche da janta)? */
-export function servePara(momento: Momento, r: Pick<ReceitaDaRegra, 'tipo' | 'refeicao'>): boolean {
-  if (momento === 'janta') return r.tipo === 'lanche';
-  return r.tipo === 'prato' && (r.refeicao === 'almoco' || r.refeicao === 'ambos');
-}
-
-/** Pode ir como acompanhamento do almoço: bases e saladas. */
-export const acompanha = (r: Pick<ReceitaDaRegra, 'tipo'>): boolean => r.tipo === 'base' || r.tipo === 'salada';
-
-/** Confere a composição de uma refeição. Devolve as mensagens do que falta ou sobra. */
-function problemasDaComposicao(r: RefeicaoDaRegra, porId: Map<number, ReceitaDaRegra>): string[] {
-  const principal = r.receitaId !== null ? porId.get(r.receitaId) : undefined;
-  const acomp = r.acompanhamentos.map((id) => porId.get(id)).filter((x): x is ReceitaDaRegra => !!x);
-  const msgs: string[] = [];
-  if (r.momento === 'janta') {
-    if (!principal) msgs.push('a janta precisa de um lanche');
-    else if (!servePara('janta', principal)) msgs.push(`a janta é lanche, e "${principal.nome}" não é`);
-    if (acomp.some((a) => a.tipo !== 'salada')) msgs.push('na janta, só salada como acompanhamento');
-    return msgs;
-  }
-  if (principal && !servePara('almoco', principal)) msgs.push(`"${principal.nome}" não é prato de almoço`);
-  const fora = acomp.find((a) => !acompanha(a));
-  if (fora) msgs.push(`"${fora.nome}" não é acompanhamento`);
-  const papel = (p: string) => acomp.filter((a) => a.tipo === 'base' && a.papel === p).length;
-  if (papel('carboidrato') === 0) msgs.push('falta o arroz (carboidrato)');
-  if (papel('leguminosa') === 0) msgs.push('falta o feijão (leguminosa)');
-  if (!acomp.some((a) => a.tipo === 'salada')) msgs.push('falta a salada');
-  const proteinas = (principal ? 1 : 0) + papel('proteina');
-  if (proteinas === 0) msgs.push('falta a proteína');
-  if (proteinas > 1) msgs.push('é uma proteína só por almoço');
-  // Prato pronto já traz proteína e legume; montado com bases, precisa do legume.
-  if (!principal && papel('legume') === 0) msgs.push('falta o legume');
-  return msgs;
+  categoria?: Categoria;
+  receitaId?: number;
 }
 
 /**
- * Todas as regras da semana (docs/especificacao.md): almoço "comida", janta lanche, bloqueados nunca,
- * limite de lactose por morador, até 1 doce e a mesma proteína no máximo 3 vezes.
- * "erro" impede salvar a mudança que o causou e aprovar; "aviso" só informa.
+ * A categoria de uma receita na semana e na roleta. Prato pronto é proteína; base pelo papel;
+ * base sem papel (molho de tomate) é ingrediente de outras receitas e fica fora.
  */
-export function validarSemana(e: EntradaDaSemana): Problema[] {
+export function categoriaDaReceita(r: Pick<Receita, 'tipo' | 'papel'>): Categoria | null {
+  if (r.tipo === 'prato') return 'proteina';
+  if (r.tipo === 'salada') return 'salada';
+  if (r.tipo === 'lanche') return 'lanche';
+  if (r.tipo === 'doce') return 'doce';
+  return r.papel;
+}
+
+/** Quantos blocos de cada categoria a semana pode ter, e quantos a roleta sorteia. */
+export const BLOCOS_POR_CATEGORIA: Record<Categoria, { min: number; max: number; sorteia: number }> = {
+  proteina: { min: 1, max: 2, sorteia: 2 },
+  carboidrato: { min: 1, max: 2, sorteia: 1 },
+  leguminosa: { min: 0, max: 1, sorteia: 1 },
+  legume: { min: 0, max: 2, sorteia: 1 },
+  salada: { min: 1, max: 2, sorteia: 1 },
+  lanche: { min: 1, max: 2, sorteia: 2 },
+  doce: { min: 0, max: 1, sorteia: 1 },
+};
+
+/** Porções sugeridas para um bloco: as refeições da semana divididas entre os blocos da categoria. */
+export function porcoesSugeridas(categoria: Categoria, blocosNaCategoria: number): number {
+  if (categoria === 'doce') return PORCOES_DOCE;
+  return Math.ceil(REFEICOES_DA_SEMANA / Math.max(1, blocosNaCategoria));
+}
+
+/** Pode entrar na roleta: ativa, já feita (não "para experimentar"), com categoria e sem ingrediente bloqueado. */
+export const sorteavel = (r: ReceitaDaRegra): boolean =>
+  !r.arquivada && !r.nova && categoriaDaReceita(r) !== null && !r.itens.some((i) => i.bloqueado);
+
+/** Um número em [0, 1). Nos testes, uma sequência fixa. */
+export type Aleatorio = () => number;
+
+/** Sorteia um item com peso. Sem candidatos, null. */
+export function sortearCom<T>(lista: T[], peso: (x: T) => number, aleatorio: Aleatorio): T | null {
+  const pesos = lista.map((x) => Math.max(0, peso(x)));
+  const total = pesos.reduce((a, b) => a + b, 0);
+  if (!lista.length || total <= 0) return null;
+  let alvo = aleatorio() * total;
+  for (let i = 0; i < lista.length; i++) {
+    alvo -= pesos[i]!;
+    if (alvo < 0) return lista[i]!;
+  }
+  return lista[lista.length - 1]!;
+}
+
+export interface BlocoDaRegra { receitaId: number; porcoes: number; fixado: boolean }
+
+export interface EntradaDoSorteio {
+  receitas: ReceitaDaRegra[];
+  /** Blocos que já estão na semana; os fixados ficam. */
+  atuais: BlocoDaRegra[];
+  /** Receitas da semana passada: não se repetem se houver outra opção. */
+  semanaPassada: number[];
+  /** Porções no congelador por receita: o que já tem bastante não entra. */
+  estoque: Map<number, number>;
+}
+
+/**
+ * "Gerar semana": mantém os blocos fixados e sorteia o resto de cada categoria.
+ * Evita (nesta ordem de preferência): o que estava na semana passada, o que já tem 4 porções ou mais no
+ * congelador e o que contém lactose. Favoritas têm o dobro de chance. As porções são as sugeridas.
+ */
+export function sortearSemana(e: EntradaDoSorteio, aleatorio: Aleatorio): BlocoDaRegra[] {
+  const fixados = e.atuais.filter((b) => b.fixado);
   const porId = new Map(e.receitas.map((r) => [r.id, r]));
+  const usados = new Set(fixados.map((b) => b.receitaId));
+  const antes = new Set(e.semanaPassada);
+  const saida: BlocoDaRegra[] = [];
+  for (const categoria of CATEGORIAS) {
+    const meus = fixados.filter((b) => { const r = porId.get(b.receitaId); return r && categoriaDaReceita(r) === categoria; });
+    const escolhidos = meus.map((b) => b.receitaId);
+    const candidatos = e.receitas.filter((r) => sorteavel(r) && categoriaDaReceita(r) === categoria && !usados.has(r.id));
+    while (escolhidos.length < BLOCOS_POR_CATEGORIA[categoria].sorteia) {
+      const livres = candidatos.filter((r) => !escolhidos.includes(r.id));
+      // Do mais rígido ao mais solto: só cai para o próximo filtro se o anterior não deixar ninguém.
+      const filtros = [
+        (r: ReceitaDaRegra) => !antes.has(r.id) && (e.estoque.get(r.id) ?? 0) < 4 && r.lactose !== 'contem',
+        (r: ReceitaDaRegra) => !antes.has(r.id) && r.lactose !== 'contem',
+        (r: ReceitaDaRegra) => r.lactose !== 'contem',
+        () => true,
+      ];
+      const opcoes = filtros.map((f) => livres.filter(f)).find((l) => l.length) ?? [];
+      const r = sortearCom(opcoes, (x) => (x.favorita ? 2 : 1), aleatorio);
+      if (!r) break;
+      escolhidos.push(r.id);
+    }
+    for (const id of escolhidos) {
+      const fixo = meus.find((b) => b.receitaId === id);
+      saida.push(fixo ?? { receitaId: id, porcoes: porcoesSugeridas(categoria, escolhidos.length), fixado: false });
+    }
+  }
+  return saida;
+}
+
+/**
+ * Troca um bloco por outra receita da mesma categoria (a roleta de um bloco só). Evita as que já estão na
+ * semana e, se der, as da semana passada e as que contêm lactose. Sem opção, null.
+ */
+export function sortearTroca(
+  receitaId: number, e: Pick<EntradaDoSorteio, 'receitas' | 'atuais' | 'semanaPassada'>, aleatorio: Aleatorio,
+): number | null {
+  const atual = e.receitas.find((r) => r.id === receitaId);
+  const categoria = atual ? categoriaDaReceita(atual) : null;
+  if (!categoria) return null;
+  const naSemana = new Set(e.atuais.map((b) => b.receitaId));
+  const antes = new Set(e.semanaPassada);
+  const livres = e.receitas.filter((r) => sorteavel(r) && categoriaDaReceita(r) === categoria && !naSemana.has(r.id));
+  const opcoes = [livres.filter((r) => !antes.has(r.id) && r.lactose !== 'contem'), livres.filter((r) => r.lactose !== 'contem'), livres]
+    .find((l) => l.length) ?? [];
+  return sortearCom(opcoes, (x) => (x.favorita ? 2 : 1), aleatorio)?.id ?? null;
+}
+
+/**
+ * Regras da semana por blocos. Erros impedem aprovar; avisos só aparecem.
+ * - Até 2 proteínas e 2 lanches; pelo menos 1 proteína, 1 carboidrato, 1 salada e 1 lanche.
+ * - Nada arquivado nem com ingrediente bloqueado.
+ * - Avisos: repetiu bloco da semana passada (sem fixar), receita para experimentar, contém lactose
+ *   (o Rodnei tem limite por semana) e porções a menos que as refeições da semana.
+ */
+export function validarBlocos(
+  blocos: BlocoDaRegra[], receitas: ReceitaDaRegra[], semanaPassada: number[], limites: Record<Morador, number | null>,
+): Problema[] {
+  const porId = new Map(receitas.map((r) => [r.id, r]));
   const problemas: Problema[] = [];
-  const erro = (chave: string, mensagem: string, onde?: { dia: Dia; momento: Momento }) =>
-    problemas.push({ chave, gravidade: 'erro', mensagem, ...(onde ? { dia: onde.dia, momento: onde.momento } : {}) });
-
-  // Células: uma "ambos" ou uma de cada pessoa.
-  for (const d of DIAS) for (const m of MOMENTOS) {
-    const aqui = e.refeicoes.filter((r) => r.dia === d && r.momento === m);
-    if (aqui.some((r) => r.pessoa === 'ambos') && aqui.length > 1) {
-      erro(`celula:${d}:${m}`, `${nomeDaCelula({ dia: d, momento: m })}: está para os dois e para uma pessoa ao mesmo tempo.`, { dia: d, momento: m });
+  const antes = new Set(semanaPassada);
+  const porCategoria = new Map<Categoria, BlocoDaRegra[]>();
+  for (const b of blocos) {
+    const r = porId.get(b.receitaId);
+    if (!r) { problemas.push({ chave: `sumiu:${b.receitaId}`, gravidade: 'erro', mensagem: 'Uma receita da semana não existe mais.', receitaId: b.receitaId }); continue; }
+    const categoria = categoriaDaReceita(r);
+    if (!categoria) {
+      problemas.push({ chave: `categoria:${r.id}`, gravidade: 'erro', receitaId: r.id, mensagem: `"${r.nome}" é ingrediente de outras receitas, não um bloco da semana.` });
+      continue;
+    }
+    porCategoria.set(categoria, [...(porCategoria.get(categoria) ?? []), b]);
+    if (r.arquivada) problemas.push({ chave: `arquivada:${r.id}`, gravidade: 'erro', categoria, receitaId: r.id, mensagem: `"${r.nome}" foi arquivada. Troque.` });
+    const bloqueado = r.itens.find((i) => i.bloqueado);
+    if (bloqueado) problemas.push({ chave: `bloqueado:${r.id}`, gravidade: 'erro', categoria, receitaId: r.id, mensagem: `"${r.nome}" leva ${bloqueado.nome.toLowerCase()}, que está bloqueado.` });
+    if (r.nova) problemas.push({ chave: `nova:${r.id}`, gravidade: 'aviso', categoria, receitaId: r.id, mensagem: `"${r.nome}" é para experimentar. Depois de fazer, marque "Já fiz" na receita.` });
+    if (antes.has(r.id) && !b.fixado) problemas.push({ chave: `repetido:${r.id}`, gravidade: 'aviso', categoria, receitaId: r.id, mensagem: `"${r.nome}" já estava na semana passada. Troque ou fixe.` });
+    if (r.lactose === 'contem' && limites.rodnei !== null) {
+      problemas.push({ chave: `lactose:${r.id}`, gravidade: 'aviso', categoria, receitaId: r.id,
+        mensagem: `"${r.nome}" contém lactose: o Rodnei pode ${limites.rodnei} ${limites.rodnei === 1 ? 'refeição' : 'refeições'} assim por semana. Lembre da lactase.` });
     }
   }
-
-  for (const r of e.refeicoes) {
-    const onde = { dia: r.dia, momento: r.momento };
-    const celula = nomeDaCelula(r);
-    for (const id of [r.receitaId, ...r.acompanhamentos]) {
-      if (id === null) continue;
-      const rec = porId.get(id);
-      if (!rec || rec.arquivada) { erro(`sumiu:${r.dia}:${r.momento}:${r.pessoa}:${id}`, `${celula}: uma receita foi arquivada; escolha outra.`, onde); continue; }
-      const bloq = rec.itens.find((i) => i.bloqueado);
-      if (bloq) erro(`bloqueado:${r.dia}:${r.momento}:${r.pessoa}:${id}`, `${celula}: "${rec.nome}" leva ${bloq.nome}, que está bloqueado.`, onde);
+  for (const categoria of CATEGORIAS) {
+    const n = porCategoria.get(categoria)?.length ?? 0;
+    const { min, max } = BLOCOS_POR_CATEGORIA[categoria];
+    const nome = NOMES_CATEGORIA[categoria].toLowerCase();
+    if (n > max) problemas.push({ chave: `max:${categoria}`, gravidade: 'erro', categoria, mensagem: `No máximo ${max} em ${nome}.` });
+    if (n < min) problemas.push({ chave: `min:${categoria}`, gravidade: 'erro', categoria, mensagem: `Falta escolher: ${nome}.` });
+    const porcoes = (porCategoria.get(categoria) ?? []).reduce((s, b) => s + b.porcoes, 0);
+    if (n && (categoria === 'proteina' || categoria === 'lanche') && porcoes < REFEICOES_DA_SEMANA) {
+      problemas.push({ chave: `porcoes:${categoria}`, gravidade: 'aviso', categoria,
+        mensagem: `${NOMES_CATEGORIA[categoria]}: ${porcoes} porções para ${REFEICOES_DA_SEMANA} ${categoria === 'lanche' ? 'jantas' : 'almoços'} (contando os dois).` });
     }
-    for (const msg of problemasDaComposicao(r, porId)) {
-      erro(`composicao:${r.dia}:${r.momento}:${r.pessoa}:${msg}`, `${celula}: ${msg}.`, onde);
-    }
-  }
-
-  // Lactose: passar do limite é erro; chegar nele, aviso.
-  const lactose = lactoseNaSemana(e);
-  for (const m of MORADORES) {
-    const limite = e.limites[m];
-    if (limite === null) continue;
-    const nome = NOMES_PESSOA[m];
-    if (lactose[m] > limite) {
-      erro(`lactose:${m}`, `${nome} passou do limite de lactose: ${lactose[m]} refeições "contém lactose" (limite ${limite} por semana).`);
-    } else if (lactose[m] === limite && limite > 0) {
-      problemas.push({ chave: `lactose-limite:${m}`, gravidade: 'aviso', mensagem: `${nome} está no limite de lactose da semana (${limite} de ${limite}). No dia, lembrar da lactase.` });
-    }
-  }
-
-  // Doce: no campo próprio, e nenhum doce na grade.
-  const doce = e.doceReceitaId !== null ? porId.get(e.doceReceitaId) : undefined;
-  if (e.doceReceitaId !== null && (!doce || doce.arquivada)) erro('doce:sumiu', 'O doce da semana foi arquivado; escolha outro.');
-  else if (doce && doce.tipo !== 'doce') erro('doce:tipo', `"${doce.nome}" não é doce.`);
-  else if (doce?.itens.some((i) => i.bloqueado)) erro('doce:bloqueado', `"${doce.nome}" leva um ingrediente bloqueado.`);
-  const docesNaGrade = e.refeicoes.flatMap((r) => receitasDaRefeicao(r, porId)).filter((r) => r.tipo === 'doce').length;
-  if ((doce ? 1 : 0) + docesNaGrade > MAX_DOCES) erro('doce:muitos', `No máximo ${MAX_DOCES} doce por semana.`);
-
-  // Variedade: cada proteína em até 3 refeições.
-  const usos = new Map<number, { nome: string; vezes: number }>();
-  for (const r of e.refeicoes) {
-    for (const [id, nome] of proteinasDaRefeicao(receitasDaRefeicao(r, porId))) {
-      const u = usos.get(id) ?? { nome, vezes: 0 };
-      u.vezes++;
-      usos.set(id, u);
-    }
-  }
-  for (const [id, u] of usos) {
-    if (u.vezes > MAX_MESMA_PROTEINA) erro(`proteina:${id}`, `${u.nome} aparece em ${u.vezes} refeições; o máximo é ${MAX_MESMA_PROTEINA} por semana.`);
   }
   return problemas;
 }
 
-/** Células da grade que ainda não têm refeição para os dois moradores. */
-export function celulasFaltando(refeicoes: Pick<RefeicaoDaRegra, 'dia' | 'momento' | 'pessoa'>[]): { dia: Dia; momento: Momento }[] {
-  const faltam: { dia: Dia; momento: Momento }[] = [];
-  for (const d of DIAS) for (const m of MOMENTOS) {
-    const quem = new Set(refeicoes.filter((r) => r.dia === d && r.momento === m).flatMap((r) => quemCome(r.pessoa)));
-    if (MORADORES.some((x) => !quem.has(x))) faltam.push({ dia: d, momento: m });
+/** O que impede aprovar a semana: os erros, e semana vazia. */
+export function impedimentosDeAprovar(blocos: BlocoDaRegra[], problemas: Problema[]): string[] {
+  if (!blocos.length) return ['Gere ou monte a semana antes de aprovar.'];
+  return problemas.filter((p) => p.gravidade === 'erro').map((p) => p.mensagem);
+}
+
+/** Porções de cada receita que a semana pede (para a lista de compras e o domingo). */
+export const porcoesDosBlocos = (blocos: BlocoDaRegra[]): Map<number, number> =>
+  new Map(blocos.filter((b) => b.porcoes > 0).map((b) => [b.receitaId, b.porcoes]));
+
+/* ---------- roleta do dia a dia ---------- */
+
+/** O que vai no prato do almoço, na ordem; a janta é um lanche. Só a proteína é obrigatória no almoço. */
+export const PRATO_DO_ALMOCO: Categoria[] = ['carboidrato', 'leguminosa', 'proteina', 'legume', 'salada'];
+
+export interface NoEstoque {
+  receitaId: number;
+  tipo: Receita['tipo'];
+  papel: Papel | null;
+  quantidade: number;
+  venceEm: string | null;
+  local: 'congelador' | 'geladeira';
+}
+
+export interface Sorteio {
+  itens: { categoria: Categoria; receitaId: number }[];
+  /** Categorias do prato sem porção para todos. */
+  falta: Categoria[];
+}
+
+/** Soma os lotes por receita: quantidade total e o vencimento mais próximo. */
+function somaDoEstoque(estoque: NoEstoque[]): Map<number, NoEstoque> {
+  const soma = new Map<number, NoEstoque>();
+  for (const l of estoque) {
+    if (l.quantidade <= 0) continue;
+    const atual = soma.get(l.receitaId);
+    const vence = atual?.venceEm && (!l.venceEm || atual.venceEm < l.venceEm) ? atual.venceEm : (l.venceEm ?? atual?.venceEm ?? null);
+    soma.set(l.receitaId, { ...l, quantidade: (atual?.quantidade ?? 0) + l.quantidade, venceEm: vence,
+      local: atual?.local === 'geladeira' || l.local === 'geladeira' ? 'geladeira' : 'congelador' });
   }
-  return faltam;
+  return soma;
 }
 
-/** Erros que a mudança criou (os que já existiam antes não impedem mexer em outra coisa). */
-export function errosNovos(antes: Problema[], depois: Problema[]): Problema[] {
-  const ja = new Set(antes.filter((p) => p.gravidade === 'erro').map((p) => p.chave));
-  return depois.filter((p) => p.gravidade === 'erro' && !ja.has(p.chave));
+/**
+ * Roleta: sorteia o que comer com o que está pronto (congelador e geladeira), com porção para `pessoas`.
+ * Almoço: um de cada categoria do prato que tiver; janta: um lanche. O que vence em até 7 dias tem o triplo
+ * de chance; o que foi comido nas últimas refeições (`evitar`) só sai se não houver outra opção.
+ * `fixos` mantém o que já foi escolhido (para trocar um item só).
+ */
+export function sortearRefeicao(
+  estoque: NoEstoque[], momento: Momento, pessoas: number, hoje: string, aleatorio: Aleatorio,
+  opcoes: { evitar?: number[]; fixos?: { categoria: Categoria; receitaId: number }[]; soCongelador?: boolean } = {},
+): Sorteio {
+  const soma = [...somaDoEstoque(estoque).values()].filter((l) => l.quantidade >= pessoas && (!opcoes.soCongelador || l.local === 'congelador'));
+  const evitar = new Set(opcoes.evitar ?? []);
+  const limite = somaDias(hoje, 7);
+  const categorias: Categoria[] = momento === 'almoco' ? PRATO_DO_ALMOCO : ['lanche'];
+  const sorteio: Sorteio = { itens: [], falta: [] };
+  for (const categoria of categorias) {
+    const fixo = opcoes.fixos?.find((f) => f.categoria === categoria);
+    if (fixo) { sorteio.itens.push(fixo); continue; }
+    const daCategoria = soma.filter((l) => categoriaDaReceita(l) === categoria);
+    const preferidas = daCategoria.filter((l) => !evitar.has(l.receitaId));
+    const lista = preferidas.length ? preferidas : daCategoria;
+    const escolhido = sortearCom(lista, (l) => (l.venceEm && l.venceEm <= limite ? 3 : 1), aleatorio);
+    if (escolhido) sorteio.itens.push({ categoria, receitaId: escolhido.receitaId });
+    else if (categoria === 'proteina' || categoria === 'lanche' || categoria === 'carboidrato') sorteio.falta.push(categoria);
+  }
+  return sorteio;
 }
 
-/** Por que a semana ainda não pode ser aprovada; vazio = pode. */
-export function impedimentosDeAprovar(e: EntradaDaSemana): string[] {
-  const faltam = celulasFaltando(e.refeicoes);
-  const msgs = faltam.length
-    ? [`Falta escolher ${faltam.length === 1 ? '1 refeição' : `${faltam.length} refeições`}: ${faltam.slice(0, 3).map((c) => nomeDaCelula(c)).join('; ')}${faltam.length > 3 ? '…' : '.'}`]
-    : [];
-  return [...msgs, ...validarSemana(e).filter((p) => p.gravidade === 'erro').map((p) => p.mensagem)];
+/** Troca um item do sorteio: a mesma roleta, só naquela categoria e sem repetir o atual. */
+export function trocarItem(
+  estoque: NoEstoque[], sorteio: Sorteio, categoria: Categoria, momento: Momento, pessoas: number, hoje: string, aleatorio: Aleatorio,
+): Sorteio {
+  const atual = sorteio.itens.find((i) => i.categoria === categoria)?.receitaId;
+  const outros = estoque.filter((l) => l.receitaId !== atual);
+  const novo = sortearRefeicao(outros, momento, pessoas, hoje, aleatorio, { fixos: sorteio.itens.filter((i) => i.categoria !== categoria) });
+  // Sem outra opção, fica o que estava.
+  if (!novo.itens.some((i) => i.categoria === categoria) && atual !== undefined) return sorteio;
+  return { itens: novo.itens, falta: sorteio.falta };
 }
 
 /* ---------- lista de compras ---------- */
@@ -256,13 +331,14 @@ export interface IngredienteDaCompra { id: number; nome: string; secao: Secao; l
 
 /**
  * Soma as quantidades da semana por ingrediente, unidade e versão (comum ou zero lactose).
- * Cada refeição conta 1 porção por pessoa que come; o doce conta `PORCOES_DOCE` porções.
+ * `porcoes` diz quantas porções de cada receita a semana faz (os blocos).
  */
 export function somarCompras(
-  e: Pick<EntradaDaSemana, 'refeicoes' | 'doceReceitaId' | 'receitas'>,
+  porcoes: Map<number, number>,
+  receitas: ReceitaDaRegra[],
   ingredientes: IngredienteDaCompra[],
 ): LinhaDeCompra[] {
-  const porId = new Map(e.receitas.map((r) => [r.id, r]));
+  const porId = new Map(receitas.map((r) => [r.id, r]));
   const ingPorId = new Map(ingredientes.map((i) => [i.id, i]));
   const linhas = new Map<string, LinhaDeCompra>();
   const soma = (rec: ReceitaDaRegra, porcoes: number) => {
@@ -280,12 +356,10 @@ export function somarCompras(
       linhas.set(chave, l);
     }
   };
-  for (const r of e.refeicoes) {
-    const porcoes = quemCome(r.pessoa).length;
-    for (const rec of receitasDaRefeicao(r, porId)) soma(rec, porcoes);
+  for (const [id, n] of porcoes) {
+    const rec = porId.get(id);
+    if (rec) soma(rec, n);
   }
-  const doce = e.doceReceitaId !== null ? porId.get(e.doceReceitaId) : undefined;
-  if (doce) soma(doce, PORCOES_DOCE);
   return [...linhas.values()]
     .map((l) => ({ ...l, quantidade: l.quantidade === null ? null : Math.round(l.quantidade * 100) / 100 }))
     .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
@@ -313,45 +387,7 @@ export function formataQuantidade(q: number | null, unidade: string | null, comp
   return `${numero(valor, 2)} ${u}`.trim();
 }
 
-/**
- * "O mesmo prato pronto não se repete em 2 semanas seguidas, salvo se fixado": pratos e lanches
- * da semana que também estavam na anterior. Bases e saladas podem repetir.
- */
-export function repetidosDaSemanaAnterior(
-  refeicoes: (RefeicaoDaRegra & { fixada?: boolean })[],
-  anterior: Pick<RefeicaoDaRegra, 'receitaId'>[],
-  receitas: ReceitaDaRegra[],
-): Problema[] {
-  const porId = new Map(receitas.map((r) => [r.id, r]));
-  const antes = new Set(anterior.map((r) => r.receitaId).filter((id): id is number => id !== null));
-  const vistos = new Set<number>();
-  const problemas: Problema[] = [];
-  for (const r of refeicoes) {
-    if (r.fixada || r.receitaId === null || !antes.has(r.receitaId) || vistos.has(r.receitaId)) continue;
-    const rec = porId.get(r.receitaId);
-    if (!rec || (rec.tipo !== 'prato' && rec.tipo !== 'lanche')) continue;
-    vistos.add(r.receitaId);
-    problemas.push({
-      chave: `repetido:${r.receitaId}`, gravidade: 'aviso', dia: r.dia, momento: r.momento,
-      mensagem: `"${rec.nome}" já estava na semana passada. Troque ou fixe o prato.`,
-    });
-  }
-  return problemas;
-}
-
 /* ---------- domingo e estoque (entrega 4) ---------- */
-
-/** Porções de cada receita que a semana pede: uma por pessoa que come; o doce rende PORCOES_DOCE. */
-export function porcoesDaSemana(refeicoes: RefeicaoDaRegra[], doceReceitaId: number | null): Map<number, number> {
-  const conta = new Map<number, number>();
-  const soma = (id: number, n: number) => conta.set(id, (conta.get(id) ?? 0) + n);
-  for (const r of refeicoes) {
-    const n = quemCome(r.pessoa).length;
-    for (const id of [r.receitaId, ...r.acompanhamentos]) if (id !== null) soma(id, n);
-  }
-  if (doceReceitaId !== null) soma(doceReceitaId, PORCOES_DOCE);
-  return conta;
-}
 
 /** Como a porção é guardada: arroz e feijão em cubos, lanches e doces por unidade, o resto em potes. */
 export function unidadeDaPorcao(r: Pick<Receita, 'tipo' | 'papel'>): UnidadePorcao {
@@ -434,33 +470,6 @@ export function passoDaVez<T extends EstadoDoPasso>(passos: T[]): T | null {
     return p;
   }
   return null;
-}
-
-export const PAPEIS_DA_MONTAGEM: Papel[] = ['carboidrato', 'leguminosa', 'proteina', 'legume'];
-
-export interface NoEstoque { receitaId: number; papel: Papel | null; quantidade: number; venceEm: string | null }
-
-/**
- * "Montar refeição com o que tem": para cada papel do almoço (carboidrato + leguminosa + proteína +
- * legume), as receitas com porções para todos que vão comer, a que vence antes primeiro.
- */
-export function montagemPossivel(estoque: NoEstoque[], pessoas: number): {
-  opcoes: Record<Papel, { receitaId: number; quantidade: number }[]>; falta: Papel[];
-} {
-  const soma = new Map<number, { papel: Papel; quantidade: number; vence: string }>();
-  for (const l of estoque) {
-    if (!l.papel || l.quantidade <= 0) continue;
-    const atual = soma.get(l.receitaId);
-    const vence = l.venceEm ?? '9999-12-31';
-    soma.set(l.receitaId, { papel: l.papel, quantidade: (atual?.quantidade ?? 0) + l.quantidade, vence: atual && atual.vence < vence ? atual.vence : vence });
-  }
-  const opcoes = Object.fromEntries(PAPEIS.map((p) => [p, [] as { receitaId: number; quantidade: number; vence: string }[]])) as
-    unknown as Record<Papel, { receitaId: number; quantidade: number; vence: string }[]>;
-  for (const [receitaId, x] of soma) if (x.quantidade >= pessoas) opcoes[x.papel].push({ receitaId, quantidade: x.quantidade, vence: x.vence });
-  for (const lista of Object.values(opcoes)) lista.sort((a, b) => a.vence.localeCompare(b.vence) || b.quantidade - a.quantidade);
-  const limpas = Object.fromEntries(Object.entries(opcoes).map(([k, v]) => [k, v.map(({ receitaId, quantidade }) => ({ receitaId, quantidade }))])) as
-    Record<Papel, { receitaId: number; quantidade: number }[]>;
-  return { opcoes: limpas, falta: PAPEIS_DA_MONTAGEM.filter((p) => !limpas[p].length) };
 }
 
 /**
