@@ -15,6 +15,20 @@
       "when": 1797534035896,
       "tag": "0001_semente",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797538122669,
+      "tag": "0002_semana",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1797538132324,
+      "tag": "0003_preparo",
+      "breakpoints": true
     }
   ]
 }

@@ -11,7 +11,21 @@ O plano completo está em [`docs/especificacao.md`](docs/especificacao.md) e as 
 - **Ingredientes.** Agrupados por seção do mercado, com onde comprar (supermercado ou atacarejo). Fígado e beterraba já vêm **bloqueados**: não entram em receita. Bloquear e liberar é um toque.
 - **Guia de congelamento.** Prazos, o que não congelar, como congelar, descongelar e finalizar, com busca.
 
-Quantidades e modo de preparo chegam na entrega 2, junto com o cardápio da semana e a lista de compras.
+## Entrega 2: semana e compras
+
+- **Navegação nova.** Embaixo: Hoje, Semana, Compras, Domingo e Congelador (os dois últimos mostram "em breve" até a entrega 4). Receitas, Ingredientes e Guia ficam nos links do fim das telas Semana e Hoje.
+- **Quantidades e modo de preparo.** As 32 receitas têm quantidade por porção (uma pessoa, uma refeição) e passos com equipamento (pressão, airfryer, fogão, forno ou bancada), minutos e se o passo "roda sozinho". Tudo editável na tela da receita. As bases têm um papel no almoço: carboidrato, leguminosa, proteína ou legume.
+- **Semana.** Grade de segunda a sexta, almoço e janta, para a próxima semana (setas para outras). Cada célula pode ser dos dois ou de uma pessoa só (Rodnei come uma coisa, Erika outra). As regras valem na hora de escolher e no servidor:
+  - almoço é prato + arroz + feijão + salada, ou montado só com bases (proteína e legume no lugar do prato);
+  - janta é lanche;
+  - receita com ingrediente bloqueado não entra;
+  - Rodnei: no limite de lactose aparece o aviso; passar do limite é bloqueado (a Erika não tem limite);
+  - até 1 doce por semana (cartão "Doce da semana", conta 10 porções individuais);
+  - a mesma proteína (ingrediente do açougue) em no máximo 3 refeições.
+- **Aprovar e gerar lista de compras.** Só com as 10 refeições escolhidas para os dois e sem erro. A lista soma as quantidades por ingrediente (uma porção por pessoa que come), separa Supermercado e Atacarejo, agrupa por seção do mercado e pede a versão **zero lactose** dos itens "troca" (menos em receita marcada "contém", como a pizza com queijo comum). Dá para marcar comprado, ver de que receita veio (toque na quantidade) e pôr item avulso. Reabrir o cardápio e aprovar de novo refaz a lista sem perder o que já foi marcado nem os avulsos.
+- **Hoje.** Almoço e janta do dia, como finalizar, lembrete de lactase quando o Rodnei come algo "contém lactose", marcar como comido, trocar e ver receita. No sábado aponta para a lista; no domingo, para o cardápio da semana seguinte. A sequência de domingos começa a contar na entrega 4, com o check do domingo.
+
+A migração `0002_semana.sql` cria as tabelas `passos`, `semanas`, `refeicoes` e `compras` e a coluna `receitas.papel`. A `0003_preparo.sql` traz quantidades, papéis e passos, gerada de `worker/src/dados/preparo.ts` por `pnpm --filter worker preparo`: só preenche o que ainda está vazio, então não desfaz o que vocês mudarem pela tela.
 
 ## Como funciona
 
@@ -23,7 +37,7 @@ Quantidades e modo de preparo chegam na entrega 2, junto com o cardápio da sema
 
 ```sh
 pnpm install
-cp .dev.vars.example .dev.vars   # entra sem Access como DEV_EMAIL
+cp .dev.vars.example .dev.vars   # entra sem Access como DEV_EMAIL (POLICY_AUD vazio no computador)
 pnpm dev                         # aplica as migrações no D1 local, Worker na 8787, tela em http://localhost:5174
 ```
 

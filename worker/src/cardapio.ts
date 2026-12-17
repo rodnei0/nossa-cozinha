@@ -2,11 +2,11 @@
 import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { lactoseMinima, lactoseValida, normaliza } from '../../comum/regras.js';
 import {
-  CONGELA, LACTOSES, LOJAS, NOMES_LACTOSE, REFEICOES, SECOES, TIPOS_DE_RECEITA,
-  type Ingrediente, type IngredienteNovo, type Receita, type ReceitaNova,
+  CONGELA, EQUIPAMENTOS, LACTOSES, LOJAS, NOMES_LACTOSE, PAPEIS, REFEICOES, SECOES, TIPOS_DE_RECEITA,
+  type Ingrediente, type IngredienteNovo, type Passo, type Receita, type ReceitaNova,
 } from '../../comum/tipos.js';
-import type { Db } from './db/index.js';
-import { ingredientes, receitaItens, receitas } from './db/schema.js';
+import { emPedacos, type Db } from './db/index.js';
+import { ingredientes, passos, receitaItens, receitas } from './db/schema.js';
 
 /** Pedido com dado errado: vira 400 com a mensagem para a pessoa. */
 export class Invalido extends Error {}
@@ -25,7 +25,7 @@ function opcional(v: unknown, campo: string, max = 120): string | null {
   return texto(v, campo, max);
 }
 
-function escolha<T extends string>(lista: readonly T[], v: unknown, campo: string): T {
+export function escolha<T extends string>(lista: readonly T[], v: unknown, campo: string): T {
   if (!ehUm(lista, v)) throw new Invalido(`${campo} inválido.`);
   return v;
 }
@@ -87,28 +87,43 @@ export async function bloquearIngrediente(db: Db, id: number, bloqueado: boolean
 
 /* ---------- receitas ---------- */
 
-export async function listarReceitas(db: Db, ids?: number[]): Promise<Receita[]> {
-  const filtro = ids ? and(eq(receitas.arquivada, false), inArray(receitas.id, ids)) : eq(receitas.arquivada, false);
+/**
+ * Receitas com ingredientes e passos. Sem `ids`, só as ativas; com `ids`, as pedidas
+ * (as arquivadas só se `comArquivadas`, para as semanas que ainda apontam para elas).
+ */
+export async function listarReceitas(db: Db, ids?: number[], comArquivadas = false): Promise<Receita[]> {
+  if (ids && ids.length === 0) return [];
+  const ativas = comArquivadas ? undefined : eq(receitas.arquivada, false);
+  const filtro = ids ? and(ativas, inArray(receitas.id, ids)) : ativas;
   const linhas = await db.select().from(receitas).where(filtro).orderBy(asc(receitas.nome));
   if (linhas.length === 0) return [];
-  const itens = await db.select({
-    receitaId: receitaItens.receitaId, ordem: receitaItens.ordem, ingredienteId: receitaItens.ingredienteId,
-    quantidade: receitaItens.quantidade, unidade: receitaItens.unidade,
-    nome: ingredientes.nome, lactose: ingredientes.lactose,
-  }).from(receitaItens)
-    .innerJoin(ingredientes, eq(ingredientes.id, receitaItens.ingredienteId))
-    .where(inArray(receitaItens.receitaId, linhas.map((l) => l.id)))
-    .orderBy(asc(receitaItens.receitaId), asc(receitaItens.ordem));
+  const idsAchados = linhas.map((l) => l.id);
+  const [itens, todosPassos] = await Promise.all([
+    db.select({
+      receitaId: receitaItens.receitaId, ordem: receitaItens.ordem, ingredienteId: receitaItens.ingredienteId,
+      quantidade: receitaItens.quantidade, unidade: receitaItens.unidade,
+      nome: ingredientes.nome, lactose: ingredientes.lactose, secao: ingredientes.secao, bloqueado: ingredientes.bloqueado,
+    }).from(receitaItens)
+      .innerJoin(ingredientes, eq(ingredientes.id, receitaItens.ingredienteId))
+      .where(inArray(receitaItens.receitaId, idsAchados))
+      .orderBy(asc(receitaItens.receitaId), asc(receitaItens.ordem)),
+    db.select().from(passos).where(inArray(passos.receitaId, idsAchados)).orderBy(asc(passos.receitaId), asc(passos.ordem)),
+  ]);
   return linhas.map((l) => ({
     id: l.id, nome: l.nome, congelaNota: l.congelaNota, prazoMeses: l.prazoMeses,
-    finalizacao: l.finalizacao, favorita: l.favorita,
+    finalizacao: l.finalizacao, favorita: l.favorita, arquivada: l.arquivada,
     tipo: escolha(TIPOS_DE_RECEITA, l.tipo, 'Tipo'),
     refeicao: escolha(REFEICOES, l.refeicao, 'Refeição'),
     lactose: escolha(LACTOSES, l.lactose, 'Lactose'),
     congela: escolha(CONGELA, l.congela, 'Congela'),
+    papel: l.papel ? escolha(PAPEIS, l.papel, 'Papel') : null,
     itens: itens.filter((i) => i.receitaId === l.id).map((i) => ({
       ingredienteId: i.ingredienteId, nome: i.nome, quantidade: i.quantidade, unidade: i.unidade,
-      lactose: escolha(LACTOSES, i.lactose, 'Lactose'),
+      lactose: escolha(LACTOSES, i.lactose, 'Lactose'), secao: escolha(SECOES, i.secao, 'Seção'), bloqueado: i.bloqueado,
+    })),
+    passos: todosPassos.filter((p) => p.receitaId === l.id).map((p) => ({
+      texto: p.texto, minutos: p.minutos, podeParalelo: p.podeParalelo,
+      equipamento: escolha(EQUIPAMENTOS, p.equipamento, 'Equipamento'),
     })),
   }));
 }
@@ -140,9 +155,13 @@ export function lerReceitaNova(corpo: unknown): ReceitaNova {
   });
   if (new Set(itens.map((i) => i.ingredienteId)).size !== itens.length) throw new Invalido('Um ingrediente está repetido.');
   const congela = escolha(CONGELA, c.congela, 'Congela');
+  const tipo = escolha(TIPOS_DE_RECEITA, c.tipo, 'Tipo');
+  const papel = c.papel === null || c.papel === undefined || c.papel === '' ? null : escolha(PAPEIS, c.papel, 'Papel');
   return {
     nome: texto(c.nome, 'o nome', 80),
-    tipo: escolha(TIPOS_DE_RECEITA, c.tipo, 'Tipo'),
+    tipo,
+    papel: tipo === 'base' ? papel : null,
+    passos: lerPassos(c.passos),
     refeicao: escolha(REFEICOES, c.refeicao, 'Refeição'),
     lactose: escolha(LACTOSES, c.lactose, 'Lactose'),
     congela,
@@ -152,6 +171,26 @@ export function lerReceitaNova(corpo: unknown): ReceitaNova {
     favorita: c.favorita === true,
     itens,
   };
+}
+
+/** Passos do modo de preparo. Ausente (undefined/null) = manter os que existem. */
+function lerPassos(v: unknown): Passo[] | null {
+  if (v === null || v === undefined) return null;
+  if (!Array.isArray(v)) throw new Invalido('Passos inválidos.');
+  if (v.length > 30) throw new Invalido('Até 30 passos por receita.');
+  return v.map((p: unknown, n) => {
+    const x = (p ?? {}) as Record<string, unknown>;
+    const minutos = x.minutos;
+    if (!(Number.isInteger(minutos) && (minutos as number) >= 1 && (minutos as number) <= 600)) {
+      throw new Invalido(`Passo ${n + 1}: os minutos vão de 1 a 600.`);
+    }
+    return {
+      texto: texto(x.texto, `o texto do passo ${n + 1}`, 300),
+      equipamento: escolha(EQUIPAMENTOS, x.equipamento, 'Equipamento'),
+      minutos: minutos as number,
+      podeParalelo: x.podeParalelo === true,
+    };
+  });
 }
 
 /** Regras que dependem do banco: ingrediente existe, não está bloqueado, e a lactose bate. */
@@ -169,8 +208,11 @@ async function validarReceita(db: Db, r: ReceitaNova): Promise<void> {
 
 const colunas = (r: ReceitaNova) => ({
   nome: r.nome, tipo: r.tipo, refeicao: r.refeicao, lactose: r.lactose, congela: r.congela,
-  congelaNota: r.congelaNota, prazoMeses: r.prazoMeses, finalizacao: r.finalizacao, favorita: r.favorita,
+  congelaNota: r.congelaNota, prazoMeses: r.prazoMeses, finalizacao: r.finalizacao, favorita: r.favorita, papel: r.papel,
 });
+
+const linhasDePassos = <T>(receitaId: T, lista: Passo[]) =>
+  lista.map((p, ordem) => ({ receitaId, ordem, texto: p.texto, equipamento: p.equipamento, minutos: p.minutos, podeParalelo: p.podeParalelo }));
 
 const linhasDeItens = (receitaId: number, r: ReceitaNova) =>
   r.itens.map((i, ordem) => ({ receitaId, ordem, ingredienteId: i.ingredienteId, quantidade: i.quantidade, unidade: i.unidade }));
@@ -182,13 +224,16 @@ const linhasDeItens = (receitaId: number, r: ReceitaNova) =>
 export async function criarReceita(db: Db, r: ReceitaNova): Promise<Receita> {
   await validarReceita(db, r);
   const idNovo = sql<number>`(select seq from sqlite_sequence where name = 'receitas')`;
-  const [, , [ultima]] = await db.batch([
+  const ultimaId = db.select({ id: sql<number>`seq` }).from(sql`sqlite_sequence`).where(sql`name = 'receitas'`);
+  const inserir = [
     db.insert(receitas).values(colunas(r)),
     db.insert(receitaItens).values(r.itens.map((i, ordem) => ({
       receitaId: idNovo, ordem, ingredienteId: i.ingredienteId, quantidade: i.quantidade, unidade: i.unidade,
     }))),
-    db.select({ id: sql<number>`seq` }).from(sql`sqlite_sequence`).where(sql`name = 'receitas'`),
-  ]);
+  ] as const;
+  const dosPassos = emPedacos(linhasDePassos(idNovo, r.passos ?? [])).map((p) => db.insert(passos).values(p));
+  const resultado = await db.batch([...inserir, ...dosPassos, ultimaId]);
+  const [ultima] = resultado[resultado.length - 1] as { id: number }[];
   return (await lerReceita(db, ultima!.id))!;
 }
 
@@ -197,11 +242,19 @@ export async function mudarReceita(db: Db, id: number, r: ReceitaNova): Promise<
   const [existe] = await db.select({ id: receitas.id }).from(receitas)
     .where(and(eq(receitas.id, id), eq(receitas.arquivada, false)));
   if (!existe) return null;
-  await db.batch([
+  const base = [
     db.update(receitas).set(colunas(r)).where(eq(receitas.id, id)),
     db.delete(receitaItens).where(eq(receitaItens.receitaId, id)),
     db.insert(receitaItens).values(linhasDeItens(id, r)),
-  ]);
+  ] as const;
+  if (r.passos === null) await db.batch(base);
+  else if (r.passos.length === 0) await db.batch([...base, db.delete(passos).where(eq(passos.receitaId, id))]);
+  else {
+    await db.batch([
+      ...base, db.delete(passos).where(eq(passos.receitaId, id)),
+      ...emPedacos(linhasDePassos(id, r.passos)).map((p) => db.insert(passos).values(p)),
+    ]);
+  }
   return lerReceita(db, id);
 }
 

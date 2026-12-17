@@ -1,5 +1,7 @@
 # Copie para .dev.vars (não vai para o Git). Só para o Worker local (pnpm dev).
 # Sem Access no computador: LOGIN_DEV entra direto como DEV_EMAIL.
+# POLICY_AUD vazio: o wrangler.jsonc traz o de produção, que desligaria o LOGIN_DEV.
+POLICY_AUD=
 LOGIN_DEV=1
 DEV_EMAIL=rodnei@exemplo.com
 MORADORES=rodnei=rodnei@exemplo.com,erika=erika@exemplo.com

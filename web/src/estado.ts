@@ -23,3 +23,18 @@ export function esquece(o: 'receitas' | 'ingredientes' | 'tudo' = 'tudo'): void 
   if (o !== 'ingredientes') estado.receitas = null;
   if (o !== 'receitas') estado.ingredientes = null;
 }
+
+let hojeGuardado: { data: string; quando: number } | null = null;
+
+/** Data de hoje no fuso da casa, vinda do servidor (guardada por 10 minutos). */
+export async function dataDeHoje(): Promise<string> {
+  if (hojeGuardado && Date.now() - hojeGuardado.quando < 10 * 60_000) return hojeGuardado.data;
+  const h = await api<{ data: string }>('/hoje');
+  hojeGuardado = { data: h.data, quando: Date.now() };
+  return h.data;
+}
+
+/** Quando a tela Hoje já buscou o dia, aproveita. */
+export function guardaHoje(data: string): void {
+  hojeGuardado = { data, quando: Date.now() };
+}

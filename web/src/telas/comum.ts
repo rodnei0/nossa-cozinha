@@ -19,3 +19,6 @@ export function opcoes<T extends string>(nomes: Record<T, string>, escolhido: T 
   return html`${(Object.keys(nomes) as T[]).map((v) =>
     html`<option value="${v}" ${v === escolhido ? html`selected` : ''} ${desligados.includes(v) ? html`disabled` : ''}>${nomes[v]}</option>`)}`;
 }
+
+/** Desenha a tela atual de novo, num `alvo` novo (os ouvintes antigos vão embora com o antigo). */
+export const redesenha = (): void => { window.dispatchEvent(new HashChangeEvent('hashchange')); };
