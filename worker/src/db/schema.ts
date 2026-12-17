@@ -40,6 +40,10 @@ export const receitas = sqliteTable('receitas', {
   /** Papel de uma base no almoço: carboidrato, leguminosa, proteina ou legume (ver comum/tipos.ts). */
   papel: text('papel'),
   arquivada: integer('arquivada', { mode: 'boolean' }).notNull().default(false),
+  /** Receita nova, ainda não feita: fica na aba "Para experimentar" e fora das sugestões até ser marcada como feita. */
+  nova: integer('nova', { mode: 'boolean' }).notNull().default(false),
+  /** De onde veio a receita (link do vídeo, post ou blog). */
+  fonte: text('fonte'),
   criadaEm: text('criada_em').notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 

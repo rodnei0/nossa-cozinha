@@ -382,7 +382,7 @@ export async function telaCelula(alvo: HTMLElement, [segunda, diaTexto, momentoT
 
 export async function telaDoce(alvo: HTMLElement, [segunda]: string[]): Promise<void> {
   const [s, ativas, hoje] = await Promise.all([buscaSemana(segunda!), todasReceitas(), dataDeHoje()]);
-  const doces = ativas.filter((r) => r.tipo === 'doce');
+  const doces = ativas.filter((r) => r.tipo === 'doce' && !r.nova);
   const voltar = `#/semana/${segunda}`;
   const opcao = (id: number | null, nome: string, r?: Receita) => html`<button class="escolha" data-doce="${id ?? ''}" aria-pressed="${s.doceReceitaId === id}">
     <span class="marca"></span><span class="textos"><span class="nome">${nome}</span>${r ? html`<small>${NOMES_LACTOSE[r.lactose]}</small>` : ''}</span>${r ? pontoLactose(r.lactose) : ''}

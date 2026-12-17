@@ -43,6 +43,27 @@
       "when": 1797540459119,
       "tag": "0005_domingo",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797545976570,
+      "tag": "0006_receitas_roleta",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797546346131,
+      "tag": "0007_receitas_nova_fonte",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797546681663,
+      "tag": "0008_receitas_para_experimentar",
+      "breakpoints": true
     }
   ]
 }

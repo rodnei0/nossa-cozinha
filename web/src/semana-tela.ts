@@ -56,9 +56,9 @@ export function acompanhamentosPadrao(semana: Pick<Semana, 'refeicoes'>, receita
 
 /** Opções para o prato principal da célula. */
 export const principaisPara = (momento: Momento, receitas: Receita[]): Receita[] =>
-  receitas.filter((r) => !r.arquivada && servePara(momento, r));
+  receitas.filter((r) => !r.arquivada && !r.nova && servePara(momento, r));
 
-export const acompanhamentosPossiveis = (receitas: Receita[]): Receita[] => receitas.filter((r) => !r.arquivada && acompanha(r));
+export const acompanhamentosPossiveis = (receitas: Receita[]): Receita[] => receitas.filter((r) => !r.arquivada && !r.nova && acompanha(r));
 
 /** "1 de 1 · no limite", "0 de 1", "2 · sem limite". */
 export function textoLactose(conta: number, limite: number | null): string {

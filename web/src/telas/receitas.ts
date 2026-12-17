@@ -5,6 +5,7 @@ import { api } from '../api.js';
 import { estado, receitas } from '../estado.js';
 import { FILTRO_VAZIO, filtra, ordena, type Filtro } from '../filtros.js';
 import { html, icone } from '../html.js';
+import { abasDeReceitas, doDiaADia, paraExperimentar } from '../receitas-abas.js';
 import { etiquetaLactose } from './comum.js';
 
 /** O filtro fica guardado ao abrir uma receita e voltar. */
@@ -20,13 +21,15 @@ const linhaDaReceita = (r: Receita) => html`<div class="receita">
 </div>`;
 
 export async function telaReceitas(alvo: HTMLElement): Promise<void> {
-  const todas = await receitas();
+  const todas = doDiaADia(await receitas());
+  const novas = paraExperimentar(estado.receitas ?? []).length;
 
   alvo.innerHTML = html`
     <header class="topo">
       <div><p class="sobre">${todas.length} receitas</p><h1>Receitas</h1></div>
       <a class="botao redondo" href="#/receitas/nova" aria-label="Nova receita">${icone('mais', 20)}</a>
     </header>
+    ${abasDeReceitas('todas', novas)}
     <label class="busca">${icone('busca', 18)}<input type="search" id="busca" placeholder="Buscar receita ou ingrediente" aria-label="Buscar receita ou ingrediente"></label>
     <div class="chips" role="group" aria-label="Tipo">
       <button class="chip" data-tipo="">Todas</button>
@@ -48,7 +51,7 @@ export async function telaReceitas(alvo: HTMLElement): Promise<void> {
     for (const b of alvo.querySelectorAll<HTMLButtonElement>('[data-lactose]')) b.setAttribute('aria-pressed', String(b.dataset.lactose === filtro.lactose));
     alvo.querySelector('[data-favoritas]')!.setAttribute('aria-pressed', String(filtro.soFavoritas));
     alvo.querySelector('[data-congela]')!.setAttribute('aria-pressed', String(filtro.soCongela));
-    const lista = ordena(filtra(estado.receitas ?? todas, filtro));
+    const lista = ordena(filtra(todas, filtro));
     resultado.innerHTML = lista.length
       ? html`<div class="lista">${lista.map(linhaDaReceita)}</div>`.texto
       : html`<p class="vazio">Nenhuma receita com esses filtros.</p>`.texto;
@@ -63,7 +66,7 @@ export async function telaReceitas(alvo: HTMLElement): Promise<void> {
     else if (b.hasAttribute('data-favoritas')) filtro.soFavoritas = !filtro.soFavoritas;
     else if (b.hasAttribute('data-congela')) filtro.soCongela = !filtro.soCongela;
     else if (b.dataset.favorita) {
-      const r = (estado.receitas ?? todas).find((x) => x.id === Number(b.dataset.favorita));
+      const r = todas.find((x) => x.id === Number(b.dataset.favorita));
       if (!r) return;
       r.favorita = !r.favorita;
       atualiza();

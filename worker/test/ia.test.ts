@@ -31,7 +31,7 @@ async function app(respostas: (string | object)[] = []) {
   /** Uma semana válida no formato que o Gemini responde; `troca` muda células. */
   const semana = (troca: Record<string, string> = {}, extra: object = {}) => ({
     explicacao: 'Semana variada, com a pizza na sexta.',
-    doceReceitaId: r('Bolo de banana'),
+    doceReceitaId: r('Cookie'),
     refeicoes: [1, 2, 3, 4, 5].flatMap((d) => [
       { dia: d, momento: 'almoco', pessoa: 'ambos', receitaId: r(troca[`${d}a`] ?? ALMOCOS[d - 1]!), acompanhamentos: acomp },
       { dia: d, momento: 'janta', pessoa: 'ambos', receitaId: r(troca[`${d}j`] ?? JANTAS[d - 1]!), acompanhamentos: [] },
@@ -50,7 +50,7 @@ describe('sugerir a semana', () => {
     expect(s.status).toBe(200);
     const sug = s.dados as Sugestao;
     expect(sug.semana.refeicoes).toHaveLength(10);
-    expect(sug.semana.doceReceitaId).toBe(r('Bolo de banana'));
+    expect(sug.semana.doceReceitaId).toBe(r('Cookie'));
     expect(sug.explicacao).toContain('pizza');
     expect(pedidos).toHaveLength(1);
     expect(pedidos[0]!.sistema).toContain('Almoço é "comida"');
@@ -87,20 +87,20 @@ describe('sugerir a semana', () => {
 
   it('refeição fixada não muda', async () => {
     const { pede, semana, responde, r } = await app();
-    await pede(`/semanas/${SEG}/refeicoes`, 'PUT', { dia: 1, momento: 'janta', pessoa: 'ambos', receitaId: r('Panqueca'), acompanhamentos: [] });
+    await pede(`/semanas/${SEG}/refeicoes`, 'PUT', { dia: 1, momento: 'janta', pessoa: 'ambos', receitaId: r('Esfiha'), acompanhamentos: [] });
     expect((await pede(`/semanas/${SEG}/refeicoes/1/janta/ambos/fixada`, 'PATCH', { fixada: true })).status).toBe(200);
     // O Gemini responde hambúrguer na segunda; a panqueca fixada fica. Carne moída: panqueca + wrap = 2.
     responde(semana());
     const s = (await pede(`/semanas/${SEG}/sugerir`, 'POST', {})).dados as Sugestao;
     const seg = s.semana.refeicoes.find((x) => x.dia === 1 && x.momento === 'janta')!;
-    expect(seg).toMatchObject({ receitaId: r('Panqueca'), fixada: true });
+    expect(seg).toMatchObject({ receitaId: r('Esfiha'), fixada: true });
     expect(s.semana.refeicoes).toHaveLength(10);
   });
 
   it('não repete prato da semana passada (a não ser fixado)', async () => {
     const { pede, semana, pedidos, responde, r } = await app();
     await pede(`/semanas/${PASSADA}/refeicoes`, 'PUT', { dia: 3, momento: 'janta', pessoa: 'ambos', receitaId: r('Hambúrguer'), acompanhamentos: [] });
-    responde(semana(), semana({ '1j': 'Panqueca' }));
+    responde(semana(), semana({ '1j': 'Esfiha' }));
     expect((await pede(`/semanas/${SEG}/sugerir`, 'POST', {})).status).toBe(200);
     expect(pedidos[0]!.texto).toContain('Semana passada: Quarta janta (ambos): Hambúrguer caseiro');
     expect(pedidos[1]!.texto).toContain('"Hambúrguer caseiro" já estava na semana passada');
@@ -129,7 +129,7 @@ describe('receitas novas da IA', () => {
     responde(semana({}, { receitasNovas: [proposta('abóbora cabotiá'), proposta('Fígado'), proposta('Jiló')] }));
     const s = (await pede(`/semanas/${SEG}/sugerir`, 'POST', { pedido: 'cabotiá' })).dados as Sugestao;
     expect(s.propostas).toBe(1);
-    expect(((await pede('/receitas')).dados as Receita[])).toHaveLength(32);
+    expect(((await pede('/receitas')).dados as Receita[])).toHaveLength(61);
 
     const [p] = (await pede('/propostas')).dados as Proposta[];
     expect(p!.receita).toMatchObject({ nome: 'Cabotiá recheada com carne moída', prazoMeses: null });
@@ -138,7 +138,7 @@ describe('receitas novas da IA', () => {
     expect(criada.status).toBe(201);
     expect(criada.dados.itens.map((i: { nome: string }) => i.nome)).toEqual(['Abóbora cabotiá', 'Carne moída']);
     expect(((await pede('/propostas')).dados as Proposta[])).toHaveLength(0);
-    expect(((await pede('/receitas')).dados as Receita[])).toHaveLength(33);
+    expect(((await pede('/receitas')).dados as Receita[])).toHaveLength(62);
   });
 
   it('a etiqueta de lactose sobe se os ingredientes pedirem, e recusar tira da fila', async () => {
@@ -161,13 +161,13 @@ describe('trocar uma refeição', () => {
       opcoes: [
         { receitaId: r('Strogonoff de frango'), acompanhamentos: [], motivo: 'prato não é janta' },
         { receitaId: r('Pizza caseira'), acompanhamentos: [], motivo: 'segunda pizza passa o limite' },
-        { receitaId: r('Panqueca'), acompanhamentos: [], motivo: 'carne moída ainda cabe' },
+        { receitaId: r('Esfiha'), acompanhamentos: [], motivo: 'carne moída ainda cabe' },
         { receitaId: r('Hambúrguer'), acompanhamentos: [], motivo: 'o mesmo de agora' },
       ],
     });
     const alt = await pede(`/semanas/${SEG}/alternativas`, 'POST', { dia: 1, momento: 'janta', pessoa: 'ambos' });
     expect(alt.status).toBe(200);
-    expect((alt.dados as Alternativa[]).map((a) => a.refeicao.receitaId)).toEqual([r('Panqueca')]);
+    expect((alt.dados as Alternativa[]).map((a) => a.refeicao.receitaId)).toEqual([r('Esfiha')]);
     expect(acomp).toHaveLength(3);
   });
 

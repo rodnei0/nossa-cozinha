@@ -111,7 +111,7 @@ export async function listarReceitas(db: Db, ids?: number[], comArquivadas = fal
   ]);
   return linhas.map((l) => ({
     id: l.id, nome: l.nome, congelaNota: l.congelaNota, prazoMeses: l.prazoMeses,
-    finalizacao: l.finalizacao, favorita: l.favorita, arquivada: l.arquivada,
+    finalizacao: l.finalizacao, favorita: l.favorita, arquivada: l.arquivada, nova: l.nova, fonte: l.fonte,
     tipo: escolha(TIPOS_DE_RECEITA, l.tipo, 'Tipo'),
     refeicao: escolha(REFEICOES, l.refeicao, 'Refeição'),
     lactose: escolha(LACTOSES, l.lactose, 'Lactose'),
@@ -169,8 +169,21 @@ export function lerReceitaNova(corpo: unknown): ReceitaNova {
     prazoMeses: congela === 'nao' ? null : ((prazo as number | null | undefined) ?? null),
     finalizacao: texto(c.finalizacao, 'como finalizar', 80),
     favorita: c.favorita === true,
+    nova: c.nova === true,
+    fonte: c.fonte === undefined ? undefined : lerFonte(c.fonte),
     itens,
   };
+}
+
+/** Link de onde veio a receita: só http(s), para nunca virar um link perigoso na tela. */
+export function lerFonte(v: unknown): string | null {
+  const t = opcional(v, 'a fonte', 300);
+  if (t === null) return null;
+  try {
+    const u = new URL(t);
+    if (u.protocol === 'https:' || u.protocol === 'http:') return u.toString();
+  } catch { /* cai no erro abaixo */ }
+  throw new Invalido('A fonte precisa ser um link (https://...).');
 }
 
 /** Passos do modo de preparo. Ausente (undefined/null) = manter os que existem. */
@@ -209,6 +222,8 @@ async function validarReceita(db: Db, r: ReceitaNova): Promise<void> {
 const colunas = (r: ReceitaNova) => ({
   nome: r.nome, tipo: r.tipo, refeicao: r.refeicao, lactose: r.lactose, congela: r.congela,
   congelaNota: r.congelaNota, prazoMeses: r.prazoMeses, finalizacao: r.finalizacao, favorita: r.favorita, papel: r.papel,
+  // Sem `fonte` no pedido, a que existe fica.
+  ...(r.fonte !== undefined ? { fonte: r.fonte } : {}),
 });
 
 const linhasDePassos = <T>(receitaId: T, lista: Passo[]) =>
@@ -226,7 +241,7 @@ export async function criarReceita(db: Db, r: ReceitaNova): Promise<Receita> {
   const idNovo = sql<number>`(select seq from sqlite_sequence where name = 'receitas')`;
   const ultimaId = db.select({ id: sql<number>`seq` }).from(sql`sqlite_sequence`).where(sql`name = 'receitas'`);
   const inserir = [
-    db.insert(receitas).values(colunas(r)),
+    db.insert(receitas).values({ ...colunas(r), nova: r.nova === true }),
     db.insert(receitaItens).values(r.itens.map((i, ordem) => ({
       receitaId: idNovo, ordem, ingredienteId: i.ingredienteId, quantidade: i.quantidade, unidade: i.unidade,
     }))),
@@ -260,6 +275,12 @@ export async function mudarReceita(db: Db, id: number, r: ReceitaNova): Promise<
 
 export async function favoritarReceita(db: Db, id: number, favorita: boolean): Promise<boolean> {
   const r = await db.update(receitas).set({ favorita }).where(and(eq(receitas.id, id), eq(receitas.arquivada, false))).returning({ id: receitas.id });
+  return r.length > 0;
+}
+
+/** "Já fiz": a receita sai de "Para experimentar" e passa a entrar nas sugestões. */
+export async function marcarFeita(db: Db, id: number): Promise<boolean> {
+  const r = await db.update(receitas).set({ nova: false }).where(and(eq(receitas.id, id), eq(receitas.arquivada, false))).returning({ id: receitas.id });
   return r.length > 0;
 }
 

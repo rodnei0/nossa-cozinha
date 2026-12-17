@@ -7,8 +7,8 @@
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { lactoseValida, normaliza } from '../../comum/regras.js';
-import { INGREDIENTES } from '../src/dados/ingredientes.js';
-import { RECEITAS } from '../src/dados/receitas.js';
+import { INGREDIENTES, type IngredienteDaSemente } from '../src/dados/ingredientes.js';
+import { RECEITAS, type ReceitaDaSemente } from '../src/dados/receitas.js';
 
 const q = (v: string | number | boolean | null | undefined): string => {
   if (v === null || v === undefined) return 'NULL';
@@ -17,16 +17,25 @@ const q = (v: string | number | boolean | null | undefined): string => {
   return `'${v.replace(/'/g, "''")}'`;
 };
 
-export function sqlDaSemente(): string {
-  const porChave = new Map(INGREDIENTES.map((i) => [i.chave, i]));
-  const linhas: string[] = ['-- Gerado por worker/scripts/semente-sql.ts. Não editar à mão.'];
+/**
+ * SQL dos ingredientes e receitas indicados. `todosOsIngredientes` resolve as chaves dos itens
+ * (uma receita nova pode usar um ingrediente antigo).
+ */
+export function sqlDaSemente(
+  ingredientes: IngredienteDaSemente[] = INGREDIENTES,
+  receitas: ReceitaDaSemente[] = RECEITAS,
+  todosOsIngredientes: IngredienteDaSemente[] = ingredientes,
+  cabecalho = '-- Gerado por worker/scripts/semente-sql.ts. Não editar à mão.',
+): string {
+  const porChave = new Map(todosOsIngredientes.map((i) => [i.chave, i]));
+  const linhas: string[] = [cabecalho];
 
-  for (const i of INGREDIENTES) {
+  for (const i of ingredientes) {
     linhas.push(`INSERT OR IGNORE INTO ingredientes (chave, nome, nome_busca, secao, loja, lactose, bloqueado) VALUES (${
       [i.chave, i.nome, normaliza(i.nome), i.secao, i.loja, i.lactose, i.bloqueado ?? false].map(q).join(', ')});`);
   }
 
-  for (const r of RECEITAS) {
+  for (const r of receitas) {
     const itens = r.itens.map((c) => {
       const i = porChave.get(c);
       if (!i) throw new Error(`Receita "${r.chave}": ingrediente "${c}" não existe.`);
