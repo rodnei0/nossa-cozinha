@@ -1,19 +1,11 @@
 /** Contas da tela da semana, das compras e de hoje. Funções puras, com testes em semana-tela.test.ts. */
-import { lactoseDaRefeicao, receitasDaRefeicao, servePara, acompanha } from '../../comum/regras.js';
+import { proximaSegunda, segundaDe, somaDias } from '../../comum/datas.js';
+import { categoriaDaReceita, type Sorteio } from '../../comum/regras.js';
 import {
-  NOMES_SECAO, SECOES, type Dia, type ItemDeCompra, type Lactose, type Loja, type Momento, type Receita, type RefeicaoDaSemana, type Semana,
+  CATEGORIAS, NOMES_SECAO, SECOES, type Bloco, type Categoria, type ItemDeCompra, type Loja, type Momento, type Pessoa, type Receita, type Semana,
 } from '../../comum/tipos.js';
 
 export const porId = (receitas: Receita[]): Map<number, Receita> => new Map(receitas.map((r) => [r.id, r]));
-
-/** Refeições de uma célula: "ambos" primeiro, depois Rodnei e Erika. */
-export function daCelula(refeicoes: RefeicaoDaSemana[], dia: Dia, momento: Momento): RefeicaoDaSemana[] {
-  const ordem = { ambos: 0, rodnei: 1, erika: 2 };
-  return refeicoes.filter((r) => r.dia === dia && r.momento === momento).sort((a, b) => ordem[a.pessoa] - ordem[b.pessoa]);
-}
-
-/** Nome curto de uma base: o do ingrediente principal ("Arroz branco soltinho" → "arroz"). */
-export const nomeCurto = (r: Receita): string => (r.tipo === 'base' && r.itens[0] ? r.itens[0].nome : r.nome).toLowerCase();
 
 /** "arroz, feijão e salada" */
 export function emLista(nomes: string[]): string {
@@ -21,51 +13,47 @@ export function emLista(nomes: string[]): string {
   return `${nomes.slice(0, -1).join(', ')} e ${nomes[nomes.length - 1]}`;
 }
 
-export interface Resumo {
-  titulo: string;
-  /** Acompanhamentos (almoço com prato) ou bases (montado). */
-  detalhe: string;
-  lactose: Lactose;
+/** "Próxima semana", "Esta semana" ou "Semana passada", conforme a data de hoje. */
+export function nomeDaSemana(segunda: string, hoje: string): string {
+  const atual = segundaDe(hoje);
+  if (segunda === atual) return 'Esta semana';
+  if (segunda === proximaSegunda(hoje)) return 'Próxima semana';
+  if (segunda === somaDias(atual, -7)) return 'Semana passada';
+  return 'Semana';
 }
 
-export function resumoDaRefeicao(r: RefeicaoDaSemana, receitas: Map<number, Receita>): Resumo {
-  const principal = r.receitaId !== null ? receitas.get(r.receitaId) : undefined;
-  const acomp = r.acompanhamentos.map((id) => receitas.get(id)).filter((x): x is Receita => !!x);
-  const lactose = lactoseDaRefeicao(receitasDaRefeicao(r, receitas));
-  if (principal) return { titulo: principal.nome, detalhe: acomp.length ? `com ${emLista(acomp.map(nomeCurto))}` : '', lactose };
-  return { titulo: 'Montar com o estoque', detalhe: emLista(acomp.filter((a) => a.tipo === 'base').map(nomeCurto)), lactose };
+/** Os blocos da semana em cada categoria, na ordem da tela. */
+export function blocosPorCategoria(s: Pick<Semana, 'blocos' | 'receitas'>): Record<Categoria, (Bloco & { receita: Receita })[]> {
+  const receitas = porId(s.receitas);
+  const saida = Object.fromEntries(CATEGORIAS.map((c) => [c, []])) as unknown as Record<Categoria, (Bloco & { receita: Receita })[]>;
+  for (const b of s.blocos) {
+    const r = receitas.get(b.receitaId);
+    const c = r ? categoriaDaReceita(r) : null;
+    if (r && c) saida[c].push({ ...b, receita: r });
+  }
+  for (const lista of Object.values(saida)) lista.sort((a, b) => a.receita.nome.localeCompare(b.receita.nome, 'pt-BR'));
+  return saida;
 }
 
 /**
- * Acompanhamentos para começar um almoço novo: os do último almoço já escolhido na semana;
- * senão, um carboidrato, uma leguminosa e uma salada (as favoritas primeiro).
+ * Receitas para pôr num bloco da categoria: as do dia a dia primeiro (favoritas antes), depois as para
+ * experimentar; sem as que já estão na semana, arquivadas ou com ingrediente bloqueado.
  */
-export function acompanhamentosPadrao(semana: Pick<Semana, 'refeicoes'>, receitas: Receita[]): number[] {
-  const ativos = new Set(receitas.map((r) => r.id));
-  const ultimo = [...semana.refeicoes].reverse().find((r) => r.momento === 'almoco' && r.receitaId !== null && r.acompanhamentos.length);
-  if (ultimo && ultimo.acompanhamentos.every((id) => ativos.has(id))) return [...ultimo.acompanhamentos];
-  const prefere = (lista: Receita[]) => [...lista].sort((a, b) => Number(b.favorita) - Number(a.favorita)
-    || Number(b.nome.toLowerCase().includes('simples')) - Number(a.nome.toLowerCase().includes('simples'))
-    || a.nome.localeCompare(b.nome, 'pt-BR'))[0];
-  return [
-    prefere(receitas.filter((r) => r.tipo === 'base' && r.papel === 'carboidrato')),
-    prefere(receitas.filter((r) => r.tipo === 'base' && r.papel === 'leguminosa')),
-    prefere(receitas.filter((r) => r.tipo === 'salada')),
-  ].filter((r): r is Receita => !!r).map((r) => r.id);
+export function opcoesDoBloco(categoria: Categoria, todas: Receita[], s: Pick<Semana, 'blocos'>): Receita[] {
+  const naSemana = new Set(s.blocos.map((b) => b.receitaId));
+  return todas
+    .filter((r) => !r.arquivada && !naSemana.has(r.id) && categoriaDaReceita(r) === categoria && !r.itens.some((i) => i.bloqueado))
+    .sort((a, b) => Number(a.nova) - Number(b.nova) || Number(b.favorita) - Number(a.favorita) || a.nome.localeCompare(b.nome, 'pt-BR'));
 }
 
-/** Opções para o prato principal da célula. */
-export const principaisPara = (momento: Momento, receitas: Receita[]): Receita[] =>
-  receitas.filter((r) => !r.arquivada && !r.nova && servePara(momento, r));
+/** A roleta abre no almoço até as 15h; depois, na janta. */
+export const momentoDaHora = (hora: number): Momento => (hora < 15 ? 'almoco' : 'janta');
 
-export const acompanhamentosPossiveis = (receitas: Receita[]): Receita[] => receitas.filter((r) => !r.arquivada && !r.nova && acompanha(r));
+/** Quantas pessoas comem. */
+export const pessoasDe = (p: Pessoa): number => (p === 'ambos' ? 2 : 1);
 
-/** "1 de 1 · no limite", "0 de 1", "2 · sem limite". */
-export function textoLactose(conta: number, limite: number | null): string {
-  if (limite === null) return `${conta} · sem limite`;
-  if (conta > limite) return `${conta} de ${limite} · passou`;
-  return conta === limite && limite > 0 ? `${conta} de ${limite} · no limite` : `${conta} de ${limite}`;
-}
+/** Ids do sorteio, na ordem do prato. */
+export const idsDoSorteio = (s: Sorteio): number[] => s.itens.map((i) => i.receitaId);
 
 export interface SecaoDaLista { id: string; nome: string; zero: boolean; itens: ItemDeCompra[] }
 

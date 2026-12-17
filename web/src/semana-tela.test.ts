@@ -1,46 +1,44 @@
 import { describe, expect, it } from 'vitest';
-import type { ItemDeCompra, Receita, RefeicaoDaSemana } from '../../comum/tipos.js';
-import { acompanhamentosPadrao, agruparCompras, emLista, porId, resumoDaRefeicao, textoLactose } from './semana-tela.js';
+import type { ItemDeCompra, Receita } from '../../comum/tipos.js';
+import { agruparCompras, blocosPorCategoria, emLista, momentoDaHora, nomeDaSemana, opcoesDoBloco, pessoasDe } from './semana-tela.js';
 
 const rec = (id: number, nome: string, extra: Partial<Receita> = {}): Receita => ({
-  id, nome, tipo: 'prato', refeicao: 'almoco', lactose: 'sem', congela: 'sim', congelaNota: null, prazoMeses: 2,
-  finalizacao: 'Micro-ondas', favorita: false, papel: null, arquivada: false, nova: false, fonte: null, passos: [],
+  id, nome, tipo: 'prato', refeicao: 'almoco', lactose: 'sem', congela: 'sim', congelaNota: null, prazoMeses: 2, finalizacao: 'Micro-ondas',
+  favorita: false, papel: null, arquivada: false, nova: false, fonte: null,
   itens: [{ ingredienteId: id * 10, nome: nome.split(' ')[0]!, lactose: 'sem', secao: 'mercearia', bloqueado: false, quantidade: 1, unidade: 'g' }],
-  ...extra,
+  passos: [], ...extra,
 });
-const arroz = rec(1, 'Arroz branco soltinho', { tipo: 'base', papel: 'carboidrato' });
-const feijao = rec(2, 'Feijão carioca', { tipo: 'base', papel: 'leguminosa' });
-const lentilha = rec(3, 'Lentilha temperada', { tipo: 'base', papel: 'leguminosa' });
-const saladaRepolho = rec(4, 'Salada de repolho', { tipo: 'salada' });
-const saladaSimples = rec(5, 'Salada simples', { tipo: 'salada' });
-const carne = rec(6, 'Carne moída refogada', { tipo: 'base', papel: 'proteina' });
-const strogonoff = rec(7, 'Strogonoff de frango', { lactose: 'troca' });
-const todas = [arroz, feijao, lentilha, saladaRepolho, saladaSimples, carne, strogonoff];
-
-const ref = (extra: Partial<RefeicaoDaSemana>): RefeicaoDaSemana =>
-  ({ id: 1, dia: 1, momento: 'almoco', pessoa: 'ambos', receitaId: null, acompanhamentos: [], fixada: false, comidaEm: null, ...extra });
+const arroz = rec(1, 'Arroz branco', { tipo: 'base', papel: 'carboidrato' });
+const strogonoff = rec(2, 'Strogonoff');
+const xadrez = rec(3, 'Frango xadrez', { favorita: true });
+const costelinha = rec(4, 'Costelinha', { nova: true });
+const bife = rec(5, 'Bife', { arquivada: true });
+const molho = rec(6, 'Molho de tomate', { tipo: 'base', papel: null });
+const alho = rec(7, 'Alho frito');
+alho.itens[0]!.bloqueado = true;
 
 describe('tela da semana', () => {
-  it('acompanhamentos para começar: arroz, feijão e salada simples; depois, os do último almoço', () => {
-    expect(acompanhamentosPadrao({ refeicoes: [] }, todas)).toEqual([1, 2, 5]);
-    const semana = { refeicoes: [ref({ receitaId: 7, acompanhamentos: [1, 3, 4] })] };
-    expect(acompanhamentosPadrao(semana, todas)).toEqual([1, 3, 4]);
+  it('agrupa os blocos por categoria', () => {
+    const g = blocosPorCategoria({ blocos: [{ receitaId: 2, porcoes: 5, fixado: false }, { receitaId: 1, porcoes: 10, fixado: true }, { receitaId: 6, porcoes: 1, fixado: false }], receitas: [arroz, strogonoff, molho] });
+    expect(g.proteina.map((b) => b.receita.nome)).toEqual(['Strogonoff']);
+    expect(g.carboidrato[0]).toMatchObject({ receitaId: 1, fixado: true });
+    expect(g.lanche).toEqual([]);
   });
 
-  it('resume a refeição: prato com acompanhamentos ou montada com bases', () => {
-    const m = porId(todas);
-    expect(resumoDaRefeicao(ref({ receitaId: 7, acompanhamentos: [1, 2, 5] }), m))
-      .toEqual({ titulo: 'Strogonoff de frango', detalhe: 'com arroz, feijão e salada simples', lactose: 'troca' });
-    expect(resumoDaRefeicao(ref({ acompanhamentos: [1, 2, 6, 5] }), m))
-      .toEqual({ titulo: 'Montar com o estoque', detalhe: 'arroz, feijão e carne', lactose: 'sem' });
+  it('opções de um bloco: dia a dia e favoritas primeiro, para experimentar no fim, sem as da semana', () => {
+    const todas = [arroz, strogonoff, xadrez, costelinha, bife, molho, alho];
+    expect(opcoesDoBloco('proteina', todas, { blocos: [] }).map((r) => r.id)).toEqual([3, 2, 4]);
+    expect(opcoesDoBloco('proteina', todas, { blocos: [{ receitaId: 3, porcoes: 5, fixado: false }] }).map((r) => r.id)).toEqual([2, 4]);
   });
 
-  it('escreve listas e o contador de lactose', () => {
-    expect(emLista(['a'])).toBe('a');
-    expect(emLista(['a', 'b', 'c'])).toBe('a, b e c');
-    expect(textoLactose(1, 1)).toBe('1 de 1 · no limite');
-    expect(textoLactose(0, 1)).toBe('0 de 1');
-    expect(textoLactose(3, null)).toBe('3 · sem limite');
+  it('nome da semana, lista, momento e pessoas', () => {
+    expect(nomeDaSemana('2026-12-21', '2026-12-17')).toBe('Próxima semana');
+    expect(nomeDaSemana('2026-12-14', '2026-12-17')).toBe('Esta semana');
+    expect(emLista(['arroz', 'feijão', 'salada'])).toBe('arroz, feijão e salada');
+    expect(momentoDaHora(11)).toBe('almoco');
+    expect(momentoDaHora(19)).toBe('janta');
+    expect(pessoasDe('ambos')).toBe(2);
+    expect(pessoasDe('erika')).toBe(1);
   });
 });
 

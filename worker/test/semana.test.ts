@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Ingrediente, ItemDeCompra, Receita, RefeicaoNova, Semana } from '../../comum/tipos.js';
+import type { Hoje, Ingrediente, ItemDeCompra, Receita, Semana } from '../../comum/tipos.js';
+import { categoriaDaReceita } from '../../comum/regras.js';
 import { subir } from './apoio.js';
 
 let fechar: (() => Promise<void>) | null = null;
@@ -19,19 +20,15 @@ async function app() {
     if (!achada) throw new Error(`receita ${nome}`);
     return achada.id;
   };
-  const acomp = [r('Arroz branco'), r('Feijão carioca'), r('Salada simples')];
-  const poe = (n: Partial<RefeicaoNova> & Pick<RefeicaoNova, 'dia' | 'momento'>) =>
-    pede(`/semanas/${SEG}/refeicoes`, 'PUT', { pessoa: 'ambos', receitaId: null, acompanhamentos: n.momento === 'almoco' ? acomp : [], ...n });
-  /** Uma semana completa e válida: 5 proteínas diferentes no almoço, carne moída e frango 2 vezes cada na janta, 1 pizza. */
+  const poe = (nome: string, porcoes?: number) => pede(`/semanas/${SEG}/blocos`, 'PUT', { receitaId: r(nome), porcoes });
+  /** Semana completa e válida: 2 proteínas, arroz, feijão, salada, 2 lanches e um doce. */
   const semanaCompleta = async () => {
-    const almocos = ['Carne assada com cabotiá', 'Strogonoff de carne', 'Carne de panela', 'Frango frito', 'Bife acebolado'];
-    const jantas = ['Hambúrguer caseiro', 'Torta de frango', 'Wrap de carne', 'Sanduíche natural', 'Pizza caseira'];
-    for (let d = 1; d <= 5; d++) {
-      expect((await poe({ dia: d as 1, momento: 'almoco', receitaId: r(almocos[d - 1]!) })).status).toBe(200);
-      expect((await poe({ dia: d as 1, momento: 'janta', receitaId: r(jantas[d - 1]!) })).status).toBe(200);
+    for (const [nome, n] of [['Carne de panela', 5], ['Frango xadrez', 5], ['Arroz branco', 10], ['Feijão carioca', 10],
+      ['Salada simples', 10], ['Hambúrguer caseiro', 5], ['Wrap de carne', 5], ['Cookie', 10]] as const) {
+      expect((await poe(nome, n)).status, nome).toBe(200);
     }
   };
-  return { ...a, pede, receitas, r, acomp, poe, semanaCompleta };
+  return { ...a, pede, receitas, r, poe, semanaCompleta };
 }
 
 describe('preparo das receitas', () => {
@@ -86,106 +83,110 @@ describe('preparo das receitas', () => {
   });
 });
 
-describe('semana', () => {
+describe('semana por blocos', () => {
   it('semana que não existe vem vazia, em rascunho', async () => {
     const { pede } = await app();
     const s = (await pede(`/semanas/${SEG}`)).dados as Semana;
-    expect(s).toMatchObject({ segunda: SEG, status: 'rascunho', refeicoes: [], limites: { rodnei: 1, erika: null } });
+    expect(s).toMatchObject({ segunda: SEG, status: 'rascunho', blocos: [], semanaPassada: [], limites: { rodnei: 1, erika: null } });
     expect((await pede('/semanas/2026-12-22')).status).toBe(400); // não é segunda
   });
 
-  it('monta, aprova e gera a lista de compras somada', async () => {
-    const { pede, semanaCompleta, r } = await app();
+  it('monta, aprova e gera a lista de compras dos blocos × porções', async () => {
+    const { pede, semanaCompleta } = await app();
     await semanaCompleta();
-    expect((await pede(`/semanas/${SEG}/doce`, 'PUT', { receitaId: r('Cookie') })).status).toBe(200);
     const aprovada = await pede(`/semanas/${SEG}/aprovar`, 'POST');
     expect(aprovada.status).toBe(200);
     expect(aprovada.dados.status).toBe('aprovada');
-
     const lista = (await pede(`/semanas/${SEG}/compras`)).dados as ItemDeCompra[];
     const item = (nome: string) => lista.find((i) => i.nome === nome);
-    // Carne moída: hambúrguer 150 g + wrap 120 g, para os dois.
-    expect(item('Carne moída')).toMatchObject({ quantidade: 540, unidade: 'g', secao: 'acougue', receitas: ['Hambúrguer caseiro', 'Wrap de carne moída'] });
-    // Arroz: 60 g × 5 almoços × 2 pessoas.
+    // Carne moída: hambúrguer 150 g × 5 + wrap 120 g × 5.
+    expect(item('Carne moída')).toMatchObject({ quantidade: 1350, unidade: 'g', secao: 'acougue', receitas: ['Hambúrguer caseiro', 'Wrap de carne moída'] });
+    // Arroz: 60 g × 10 porções.
     expect(item('Arroz')).toMatchObject({ quantidade: 600, loja: 'atacarejo' });
-    expect(item('Creme de leite zero lactose')).toBeTruthy();
-    expect(item('Requeijão zero lactose')).toBeTruthy();
-    // Muçarela da pizza ("contém") é a comum.
-    expect(item('Muçarela')).toBeTruthy();
     expect(item('Chocolate meio amargo zero lactose')!.quantidade).toBe(100); // 10 g × 10 porções do cookie
     expect(lista.every((i) => !i.avulso)).toBe(true);
   });
 
-  it('não aprova semana incompleta', async () => {
-    const { pede, poe, r } = await app();
-    await poe({ dia: 1, momento: 'janta', receitaId: r('Hambúrguer') });
-    const a = await pede(`/semanas/${SEG}/aprovar`, 'POST');
-    expect(a.status).toBe(400);
-    expect(a.dados.erro).toContain('Falta escolher 9 refeições');
-  });
-
-  it('janta é lanche e almoço precisa dos acompanhamentos', async () => {
-    const { poe, r } = await app();
-    const j = await poe({ dia: 1, momento: 'janta', receitaId: r('Strogonoff de frango') });
-    expect(j.status).toBe(400);
-    expect(j.dados.erro).toContain('a janta é lanche');
-    const a = await poe({ dia: 1, momento: 'almoco', receitaId: r('Strogonoff de frango'), acompanhamentos: [r('Arroz branco')] });
-    expect(a.status).toBe(400);
-    expect(a.dados.erro).toContain('falta o feijão');
-  });
-
-  it('bloqueia a segunda refeição "contém lactose" do Rodnei, mas a Erika pode', async () => {
-    const { poe, r } = await app();
-    expect((await poe({ dia: 5, momento: 'janta', receitaId: r('Pizza') })).status).toBe(200);
-    const segunda = await poe({ dia: 4, momento: 'janta', receitaId: r('Pizza') });
-    expect(segunda.status).toBe(400);
-    expect(segunda.dados.erro).toContain('Rodnei passou do limite');
-    expect((await poe({ dia: 4, momento: 'janta', pessoa: 'erika', receitaId: r('Pizza') })).status).toBe(200);
-  });
-
-  it('a mesma proteína não passa de 3 refeições', async () => {
-    const { poe, r } = await app();
-    for (const [d, nome] of [[1, 'Hambúrguer'], [2, 'Wrap'], [3, 'Esfiha']] as const) {
-      expect((await poe({ dia: d, momento: 'janta', receitaId: r(nome) })).status).toBe(200);
-    }
-    const quarta = await poe({ dia: 4, momento: 'janta', receitaId: r('Esfiha') });
-    expect(quarta.status).toBe(400);
-    expect(quarta.dados.erro).toContain('Carne moída aparece em 4');
-  });
-
-  it('para uma pessoa só, a outra fica com o prato que havia', async () => {
-    const { poe, r } = await app();
-    await poe({ dia: 1, momento: 'janta', receitaId: r('Hambúrguer') });
-    const s = (await poe({ dia: 1, momento: 'janta', pessoa: 'rodnei', receitaId: r('Wrap') })).dados as Semana;
-    const celula = s.refeicoes.filter((x) => x.dia === 1 && x.momento === 'janta').map((x) => [x.pessoa, x.receitaId]);
-    expect(celula.sort()).toEqual([['erika', r('Hambúrguer')], ['rodnei', r('Wrap')]].sort());
-    const ambos = (await poe({ dia: 1, momento: 'janta', receitaId: r('Torta') })).dados as Semana;
-    expect(ambos.refeicoes.filter((x) => x.dia === 1 && x.momento === 'janta').map((x) => x.pessoa)).toEqual(['ambos']);
-  });
-
-  it('ingrediente bloqueado depois impede aprovar, mas não impede mexer em outra coisa', async () => {
-    const { pede, poe, semanaCompleta, r } = await app();
-    await semanaCompleta();
-    const ings = (await pede('/ingredientes')).dados as Ingrediente[];
-    await pede(`/ingredientes/${ings.find((i) => i.nome === 'Pepino')!.id}/bloqueio`, 'PATCH', { bloqueado: true });
-    expect((await poe({ dia: 1, momento: 'janta', receitaId: r('Esfiha') })).status).toBe(200);
-    const a = await pede(`/semanas/${SEG}/aprovar`, 'POST');
-    expect(a.status).toBe(400);
-    expect(a.dados.erro).toContain('Pepino');
-  });
-
-  it('o doce precisa ser doce', async () => {
+  it('porções sugeridas: a segunda proteína divide as refeições', async () => {
     const { pede, r } = await app();
-    expect((await pede(`/semanas/${SEG}/doce`, 'PUT', { receitaId: r('Pizza') })).status).toBe(400);
-    expect(((await pede(`/semanas/${SEG}/doce`, 'PUT', { receitaId: r('Cookie') })).dados as Semana).doceReceitaId).toBe(r('Cookie'));
-    expect(((await pede(`/semanas/${SEG}/doce`, 'PUT', { receitaId: null })).dados as Semana).doceReceitaId).toBeNull();
+    await pede(`/semanas/${SEG}/blocos`, 'PUT', { receitaId: r('Carne de panela') });
+    const s = (await pede(`/semanas/${SEG}/blocos`, 'PUT', { receitaId: r('Frango xadrez') })).dados as Semana;
+    expect(s.blocos.find((b) => b.receitaId === r('Frango xadrez'))!.porcoes).toBe(5);
+    expect(s.blocos.find((b) => b.receitaId === r('Carne de panela'))!.porcoes).toBe(10);
+    // Mudar as porções de um bloco que já está.
+    const mudada = (await pede(`/semanas/${SEG}/blocos`, 'PUT', { receitaId: r('Carne de panela'), porcoes: 6 })).dados as Semana;
+    expect(mudada.blocos.find((b) => b.receitaId === r('Carne de panela'))!.porcoes).toBe(6);
+  });
+
+  it('recusa o que não cabe: terceira proteína, ingrediente de receita, porções fora do limite', async () => {
+    const { pede, poe, r } = await app();
+    await poe('Carne de panela');
+    await poe('Frango xadrez');
+    const terceira = await poe('Bife acebolado');
+    expect(terceira.status).toBe(400);
+    expect(terceira.dados.erro).toMatch(/Tire um antes/);
+    expect((await poe('Molho de tomate')).status).toBe(400);
+    expect((await pede(`/semanas/${SEG}/blocos`, 'PUT', { receitaId: r('Arroz branco'), porcoes: 0 })).status).toBe(400);
+    expect((await pede(`/semanas/${SEG}/blocos`, 'PUT', { receitaId: r('Arroz branco'), porcoes: 41 })).status).toBe(400);
+  });
+
+  it('não aprova semana incompleta', async () => {
+    const { pede, poe } = await app();
+    expect((await pede(`/semanas/${SEG}/aprovar`, 'POST')).status).toBe(400);
+    await poe('Carne de panela');
+    await poe('Arroz branco');
+    const r = await pede(`/semanas/${SEG}/aprovar`, 'POST');
+    expect(r.status).toBe(400);
+    expect(r.dados.erro).toMatch(/Falta escolher/);
+  });
+
+  it('gerar semana: sorteia dentro das regras, mantém o fixado e não usa receita para experimentar', async () => {
+    const { pede, poe, r, receitas } = await app();
+    await poe('Strogonoff de frango', 7);
+    expect((await pede(`/semanas/${SEG}/blocos/${r('Strogonoff de frango')}/fixado`, 'PATCH', { fixado: true })).status).toBe(200);
+    for (let n = 0; n < 3; n++) {
+      const g = await pede(`/semanas/${SEG}/gerar`, 'POST');
+      expect(g.status).toBe(200);
+      const s = g.dados as Semana;
+      expect(s.blocos).toContainEqual({ receitaId: r('Strogonoff de frango'), porcoes: 7, fixado: true });
+      const recs = s.blocos.map((b) => receitas.find((x) => x.id === b.receitaId)!);
+      expect(recs.some((x) => x.nova || x.lactose === 'contem')).toBe(false);
+      const conta = (c: string) => recs.filter((x) => categoriaDaReceita(x) === c).length;
+      expect([conta('proteina'), conta('carboidrato'), conta('leguminosa'), conta('legume'), conta('salada'), conta('lanche'), conta('doce')])
+        .toEqual([2, 1, 1, 1, 1, 2, 1]);
+      // Gerada já dá para aprovar.
+      expect(s.receitas.length).toBe(s.blocos.length);
+    }
+    expect((await pede(`/semanas/${SEG}/aprovar`, 'POST')).status).toBe(200);
+  });
+
+  it('gerar semana evita os blocos da semana passada; trocar sorteia outro da mesma categoria', async () => {
+    const { pede, receitas } = await app();
+    const ANTES = '2026-12-14';
+    const passada = ((await pede(`/semanas/${ANTES}/gerar`, 'POST')).dados as Semana).blocos.map((b) => b.receitaId);
+    const s = (await pede(`/semanas/${SEG}/gerar`, 'POST')).dados as Semana;
+    expect(s.semanaPassada.sort()).toEqual([...passada].sort());
+    const proteinasAntes = passada.filter((id) => categoriaDaReceita(receitas.find((x) => x.id === id)!) === 'proteina');
+    for (const id of proteinasAntes) expect(s.blocos.map((b) => b.receitaId)).not.toContain(id);
+
+    const lanche = s.blocos.find((b) => categoriaDaReceita(receitas.find((x) => x.id === b.receitaId)!) === 'lanche')!;
+    const trocada = (await pede(`/semanas/${SEG}/blocos/${lanche.receitaId}/trocar`, 'POST')).dados as Semana;
+    expect(trocada.blocos.map((b) => b.receitaId)).not.toContain(lanche.receitaId);
+    const novo = trocada.blocos.find((b) => !s.blocos.some((x) => x.receitaId === b.receitaId))!;
+    expect(categoriaDaReceita(receitas.find((x) => x.id === novo.receitaId)!)).toBe('lanche');
+    expect(novo.porcoes).toBe(lanche.porcoes);
+    expect((await pede(`/semanas/${SEG}/blocos/999999/trocar`, 'POST')).status).toBe(400);
+
+    const tirada = (await pede(`/semanas/${SEG}/blocos/${novo.receitaId}`, 'DELETE')).dados as Semana;
+    expect(tirada.blocos).toHaveLength(trocada.blocos.length - 1);
   });
 
   it('aprovada não muda; reabrir e aprovar de novo mantém o que já foi comprado e os avulsos', async () => {
     const { pede, poe, semanaCompleta, r } = await app();
     await semanaCompleta();
     await pede(`/semanas/${SEG}/aprovar`, 'POST');
-    expect((await poe({ dia: 1, momento: 'janta', receitaId: r('Esfiha') })).status).toBe(400);
+    expect((await poe('Esfiha', 5)).status).toBe(400);
+    expect((await pede(`/semanas/${SEG}/gerar`, 'POST')).status).toBe(400);
 
     let lista = (await pede(`/semanas/${SEG}/compras`)).dados as ItemDeCompra[];
     const arroz = lista.find((i) => i.nome === 'Arroz')!;
@@ -195,7 +196,8 @@ describe('semana', () => {
     expect(avulso.dados).toMatchObject({ nome: 'Detergente', avulso: true, secao: 'outros', loja: 'atacarejo' });
 
     expect((await pede(`/semanas/${SEG}/reabrir`, 'POST')).dados.status).toBe('rascunho');
-    expect((await poe({ dia: 1, momento: 'janta', receitaId: r('Esfiha') })).status).toBe(200);
+    await pede(`/semanas/${SEG}/blocos/${r('Hambúrguer caseiro')}`, 'DELETE');
+    expect((await poe('Esfiha', 5)).status).toBe(200);
     await pede(`/semanas/${SEG}/aprovar`, 'POST');
     lista = (await pede(`/semanas/${SEG}/compras`)).dados as ItemDeCompra[];
     expect(lista.find((i) => i.nome === 'Arroz')!.comprado).toBe(true);
@@ -206,12 +208,11 @@ describe('semana', () => {
     expect((await pede(`/compras/${avulso.dados.id}`, 'DELETE')).status).toBe(204);
   });
 
-  it('hoje mostra a semana atual e marcar como comido grava', async () => {
+  it('hoje mostra a semana atual, sem nada comido', async () => {
     const { pede } = await app();
-    const hoje = (await pede('/hoje')).dados;
+    const hoje = (await pede('/hoje')).dados as Hoje;
     expect(hoje.data).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    expect(hoje.sequencia).toBe(0);
+    expect(hoje).toMatchObject({ sequencia: 0, comidas: [], recentes: [] });
     expect(hoje.semana.status).toBe('rascunho');
-    expect((await pede('/refeicoes/999/comida', 'PATCH', { comida: true })).status).toBe(404);
   });
 });

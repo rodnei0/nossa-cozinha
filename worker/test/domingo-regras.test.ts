@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { somaMeses } from '../../comum/datas.js';
 import {
-  duracaoDoRoteiro, lotesDaBaixa, montagemPossivel, montarRoteiro, passoDaVez, porcoesDaSemana, unidadeDaPorcao, vencendo,
+  duracaoDoRoteiro, lotesDaBaixa, montarRoteiro, passoDaVez, unidadeDaPorcao, vencendo,
   type EstadoDoPasso, type PassoParaRoteiro,
 } from '../../comum/regras.js';
 
@@ -44,13 +44,7 @@ describe('roteiro do domingo', () => {
 });
 
 describe('porções e estoque', () => {
-  it('porções da semana: uma por pessoa que come; o doce rende 10', () => {
-    const m = porcoesDaSemana([
-      { dia: 1, momento: 'almoco', pessoa: 'ambos', receitaId: 10, acompanhamentos: [1, 2] },
-      { dia: 1, momento: 'janta', pessoa: 'rodnei', receitaId: 20, acompanhamentos: [] },
-      { dia: 1, momento: 'janta', pessoa: 'erika', receitaId: 21, acompanhamentos: [] },
-    ], 30);
-    expect(Object.fromEntries(m)).toEqual({ 10: 2, 1: 2, 2: 2, 20: 1, 21: 1, 30: 10 });
+  it('como a porção é guardada', () => {
     expect(unidadeDaPorcao({ tipo: 'base', papel: 'carboidrato' })).toBe('cubo');
     expect(unidadeDaPorcao({ tipo: 'lanche', papel: null })).toBe('unidade');
     expect(unidadeDaPorcao({ tipo: 'base', papel: 'proteina' })).toBe('pote');
@@ -64,22 +58,6 @@ describe('porções e estoque', () => {
     ];
     expect(lotesDaBaixa(lotes, 4)).toEqual([{ id: 3, quantidade: 2 }, { id: 2, quantidade: 1 }, { id: 1, quantidade: 1 }]);
     expect(lotesDaBaixa(lotes, 10).reduce((s, x) => s + x.quantidade, 0)).toBe(6);
-  });
-
-  it('montar com o que tem: um de cada papel, com porção para todos', () => {
-    const { opcoes, falta } = montagemPossivel([
-      { receitaId: 1, papel: 'carboidrato', quantidade: 3, venceEm: '2027-03-01' },
-      { receitaId: 2, papel: 'leguminosa', quantidade: 1, venceEm: null },
-      { receitaId: 3, papel: 'leguminosa', quantidade: 2, venceEm: null },
-      { receitaId: 4, papel: 'proteina', quantidade: 1, venceEm: '2027-01-01' },
-      { receitaId: 4, papel: 'proteina', quantidade: 1, venceEm: '2027-02-01' },
-      { receitaId: 5, papel: 'proteina', quantidade: 5, venceEm: '2027-03-01' },
-      { receitaId: 6, papel: null, quantidade: 5, venceEm: null },
-    ], 2);
-    expect(opcoes.carboidrato.map((o) => o.receitaId)).toEqual([1]);
-    expect(opcoes.leguminosa.map((o) => o.receitaId)).toEqual([3]);
-    expect(opcoes.proteina.map((o) => o.receitaId)).toEqual([4, 5]);
-    expect(falta).toEqual(['legume']);
   });
 
   it('vencimento: soma meses e lista o que vence até a data', () => {

@@ -1,6 +1,6 @@
-/** Congelador: estoque de porções, aviso do que vence, ajustar, pôr e montar refeição com o que tem. */
+/** Congelador: estoque de porções, aviso do que vence, ajustar e pôr. */
 import { somaDias } from '../../../comum/datas.js';
-import { PAPEIS_DA_MONTAGEM, montagemPossivel, vencendo } from '../../../comum/regras.js';
+import { vencendo } from '../../../comum/regras.js';
 import { NOMES_PAPEL, type Lote, type Receita } from '../../../comum/tipos.js';
 import { api } from '../api.js';
 import { comUnidade, ddmm, palavraDaUnidade, porReceita, type NoCongelador } from '../domingo-tela.js';
@@ -51,7 +51,7 @@ export async function telaCongelador(alvo: HTMLElement): Promise<void> {
 
   alvo.innerHTML = html`
     <header class="topo"><div><p class="sobre">${total === 1 ? '1 porção guardada' : `${total} porções guardadas`}</p><h1>Congelador</h1></div></header>
-    <a class="botao" href="#/congelador/montar">${icone('panela', 18)}Montar refeição com o que tem</a>
+    <a class="botao" href="#/hoje">${icone('brilho', 18)}Sortear uma refeição</a>
     <section class="secao-lista"><h2 class="titulo-secao">Ingredientes-base</h2>
       <div class="ladrilhos">${bases.map(ladrilho)}</div>
       ${baseAberta ? editor(baseAberta) : ''}</section>
@@ -87,58 +87,5 @@ export async function telaCongelador(alvo: HTMLElement): Promise<void> {
       await api('/estoque', 'POST', { receitaId: Number(f.get('receitaId')), quantidade: Number(f.get('quantidade')) });
       redesenha();
     } catch (e) { mostraErro(erro, (e as Error).message); }
-  });
-}
-
-/** Montar refeição com o que tem: um de cada papel do almoço, com porção para quem vai comer. */
-export async function telaMontar(alvo: HTMLElement): Promise<void> {
-  const [lotes, receitas] = await Promise.all([api<Lote[]>('/estoque'), buscaReceitas()]);
-  const porId = new Map<number, Receita>(receitas.map((r) => [r.id, r]));
-  const noCongelador = lotes.filter((l) => l.local === 'congelador');
-  let pessoas = 2;
-  const escolhas = new Map<string, number>();
-  let feito = false;
-
-  const desenha = () => {
-    const { opcoes, falta } = montagemPossivel(noCongelador, pessoas);
-    for (const p of PAPEIS_DA_MONTAGEM) {
-      if (!opcoes[p].some((o) => o.receitaId === escolhas.get(p))) {
-        if (opcoes[p][0]) escolhas.set(p, opcoes[p][0].receitaId); else escolhas.delete(p);
-      }
-    }
-    alvo.innerHTML = html`
-      <a class="botao claro" href="#/congelador" style="align-self:flex-start;min-height:40px">${icone('voltar', 18)}Congelador</a>
-      <header class="topo"><div><p class="sobre">Com o que tem no congelador</p><h1>Montar refeição</h1></div></header>
-      ${feito ? html`<div class="aviso info" role="status">Pronto! Dei baixa das porções. Bom almoço.</div>` : ''}
-      <div class="chips" role="group" aria-label="Para quem">
-        <button class="chip" data-pessoas="2" aria-pressed="${pessoas === 2}">Os dois</button>
-        <button class="chip" data-pessoas="1" aria-pressed="${pessoas === 1}">Só um</button></div>
-      <p class="sobre" style="font-weight:500">Almoço: arroz + feijão ou lentilha + proteína + legume. A que vence antes vem primeiro.</p>
-      ${PAPEIS_DA_MONTAGEM.map((p) => html`<section class="secao-lista"><h2 class="titulo-secao">${NOMES_PAPEL[p]}</h2>
-        ${opcoes[p].length ? html`<div class="escolhas">${opcoes[p].map((o) => {
-          const r = porId.get(o.receitaId);
-          const l = noCongelador.find((x) => x.receitaId === o.receitaId)!;
-          return html`<button class="escolha" data-papel="${p}" data-receita="${o.receitaId}" aria-pressed="${escolhas.get(p) === o.receitaId}">
-            <span class="marca"></span><span class="textos"><span class="nome">${r?.nome ?? l.nome}</span><small>${comUnidade(o.quantidade, l.unidade)} guardados</small></span></button>`;
-        })}</div>` : html`<p class="aviso erro" style="margin:0">Não tem ${NOMES_PAPEL[p].toLowerCase()} para ${pessoas === 2 ? 'os dois' : 'uma pessoa'}.</p>`}</section>`)}
-      <div class="aviso erro" id="erro" role="alert" hidden></div>
-      <button class="botao" id="montar" ${falta.length ? html`disabled` : ''}>Montar e dar baixa</button>`.texto;
-  };
-  desenha();
-
-  alvo.addEventListener('click', async (ev) => {
-    const b = (ev.target as HTMLElement).closest<HTMLButtonElement>('button');
-    if (!b) return;
-    if (b.dataset.pessoas) { pessoas = Number(b.dataset.pessoas); feito = false; desenha(); }
-    else if (b.dataset.papel) { escolhas.set(b.dataset.papel, Number(b.dataset.receita)); desenha(); }
-    else if (b.id === 'montar') {
-      b.disabled = true;
-      try {
-        const novo = await api<Lote[]>('/estoque/montar', 'POST', { receitas: PAPEIS_DA_MONTAGEM.map((p) => escolhas.get(p)), pessoas });
-        noCongelador.splice(0, noCongelador.length, ...novo.filter((l) => l.local === 'congelador'));
-        feito = true;
-        desenha();
-      } catch (e) { mostraErro(alvo.querySelector('#erro'), (e as Error).message); b.disabled = false; }
-    }
   });
 }
