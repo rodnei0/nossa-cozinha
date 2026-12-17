@@ -1,20 +1,18 @@
 /**
- * Domingo (roteiro, timers, finalizar) e estoque de porções: baixa ao comer, aviso de descongelar,
- * montar refeição com o que tem.
+ * Domingo (roteiro, timers, finalizar) e estoque de porções: comer o que a roleta sorteou dá baixa,
+ * desfazer devolve.
  */
-import { and, asc, eq, gt, inArray, isNull } from 'drizzle-orm';
-import { dataNoFuso, diaDaGrade, proximaSegunda, segundaDe, somaDias, somaMeses } from '../../comum/datas.js';
+import { and, asc, desc, eq, gt, gte, inArray } from 'drizzle-orm';
+import { dataNoFuso, proximaSegunda, segundaDe, somaDias, somaMeses } from '../../comum/datas.js';
+import { duracaoDoRoteiro, lotesDaBaixa, montarRoteiro, porcoesDosBlocos, quemCome, unidadeDaPorcao } from '../../comum/regras.js';
 import {
-  PAPEIS_DA_MONTAGEM, duracaoDoRoteiro, lotesDaBaixa, montagemPossivel, montarRoteiro, porcoesDaSemana, quemCome, unidadeDaPorcao,
-} from '../../comum/regras.js';
-import {
-  LOCAIS, UNIDADES_PORCAO,
-  type Descongelar, type Domingo, type Equipamento, type Local, type Lote, type PassoDoRoteiro, type PorcaoPrevista,
+  LOCAIS, MOMENTOS, PESSOAS, UNIDADES_PORCAO,
+  type Comida, type ComidaNova, type Domingo, type Equipamento, type Local, type Lote, type PassoDoRoteiro, type PorcaoPrevista,
   type Receita, type UnidadePorcao,
 } from '../../comum/tipos.js';
 import { Invalido, escolha, listarReceitas } from './cardapio.js';
 import { emPedacos, type Db } from './db/index.js';
-import { baixas, porcoes, receitas, refeicoes, roteiro, semanas } from './db/schema.js';
+import { baixas, comidas, porcoes, receitas, roteiro, semanas } from './db/schema.js';
 import { lerSemana } from './semana.js';
 
 /* ---------- domingo ---------- */
@@ -34,7 +32,7 @@ export async function segundaDoDomingo(db: Db, fuso: string, agora: Date): Promi
 
 function previstas(semana: Awaited<ReturnType<typeof lerSemana>>): PorcaoPrevista[] {
   const porId = new Map(semana.receitas.map((r) => [r.id, r]));
-  return [...porcoesDaSemana(semana.refeicoes, semana.doceReceitaId)].flatMap(([id, quantidade]) => {
+  return [...porcoesDosBlocos(semana.blocos)].flatMap(([id, quantidade]) => {
     const r = porId.get(id);
     if (!r) return [];
     return [{ receitaId: id, nome: r.nome, quantidade, unidade: unidadeDaPorcao(r), local: localDe(r) }];
@@ -52,7 +50,7 @@ export async function lerDomingo(db: Db, segunda: string): Promise<Domingo> {
   let linhas = await db.select().from(roteiro).where(eq(roteiro.semanaId, semana.id)).orderBy(asc(roteiro.posicao));
   if (!linhas.length && semana.status === 'aprovada') {
     // Primeira vez: monta o roteiro com os passos das receitas da semana.
-    const ids = [...porcoesDaSemana(semana.refeicoes, semana.doceReceitaId).keys()];
+    const ids = [...porcoesDosBlocos(semana.blocos).keys()];
     const recs = await listarReceitas(db, ids, true);
     const ordem = montarRoteiro(recs.flatMap((r) => r.passos.map((p, i) => ({
       receitaId: r.id, ordem: i, equipamento: p.equipamento, minutos: p.minutos, podeParalelo: p.podeParalelo,
@@ -149,7 +147,7 @@ async function lotesDe(db: Db, ids: number[]) {
 }
 
 /** Comandos de baixa (diminui o lote e registra de onde saiu) para `pedidos` = receita → quantidade. */
-async function comandosDeBaixa(db: Db, pedidos: Map<number, number>, refeicaoId: number | null, agora: Date) {
+async function comandosDeBaixa(db: Db, pedidos: Map<number, number>, comidaId: number, agora: Date) {
   const lotes = await lotesDe(db, [...pedidos.keys()]);
   const comandos = [];
   for (const [receitaId, n] of pedidos) {
@@ -159,36 +157,80 @@ async function comandosDeBaixa(db: Db, pedidos: Map<number, number>, refeicaoId:
       const resta = lote.quantidade - b.quantidade;
       comandos.push(
         db.update(porcoes).set({ quantidade: resta, status: resta > 0 ? 'ativa' : 'acabou' }).where(eq(porcoes.id, b.id)),
-        db.insert(baixas).values({ refeicaoId, porcaoId: b.id, quantidade: b.quantidade, em: agora.toISOString() }),
+        db.insert(baixas).values({ comidaId, porcaoId: b.id, quantidade: b.quantidade, em: agora.toISOString() }),
       );
     }
   }
   return comandos;
 }
 
-/**
- * Marcar como comido dá baixa de uma porção por pessoa de cada receita da refeição; desmarcar
- * devolve o que saiu. Refeição sem estoque só fica marcada.
- */
-export async function marcarComida(db: Db, id: number, comida: boolean, agora: Date): Promise<boolean> {
-  const [r] = await db.select().from(refeicoes).where(eq(refeicoes.id, id));
-  if (!r) return false;
-  if (!!r.comidaEm === comida) return true;
-  if (comida) {
-    const n = quemCome(r.pessoa as never).length;
-    const ids = [r.receitaId, ...(JSON.parse(r.acompanhamentos) as number[])].filter((x): x is number => x !== null);
-    const baixa = await comandosDeBaixa(db, new Map(ids.map((x) => [x, n])), id, agora);
-    await db.batch([db.update(refeicoes).set({ comidaEm: agora.toISOString() }).where(and(eq(refeicoes.id, id), isNull(refeicoes.comidaEm))), ...baixa]);
-  } else {
-    const feitas = await db.select({ id: baixas.id, porcaoId: baixas.porcaoId, quantidade: baixas.quantidade, atual: porcoes.quantidade })
-      .from(baixas).innerJoin(porcoes, eq(porcoes.id, baixas.porcaoId)).where(eq(baixas.refeicaoId, id));
-    await db.batch([
-      db.update(refeicoes).set({ comidaEm: null }).where(eq(refeicoes.id, id)),
-      ...feitas.map((b) => db.update(porcoes).set({ quantidade: b.atual + b.quantidade, status: 'ativa' }).where(eq(porcoes.id, b.porcaoId))),
-      db.delete(baixas).where(eq(baixas.refeicaoId, id)),
-    ]);
+const ids = (json: string): number[] => {
+  try {
+    const v: unknown = JSON.parse(json);
+    return Array.isArray(v) ? v.filter((x): x is number => Number.isInteger(x)) : [];
+  } catch { return []; }
+};
+
+export function lerComidaNova(corpo: unknown): ComidaNova {
+  const c = (corpo ?? {}) as Record<string, unknown>;
+  if (!Array.isArray(c.receitas) || !c.receitas.length || c.receitas.length > 8 || !c.receitas.every(Number.isInteger)) {
+    throw new Invalido('Escolha o que vai no prato.');
   }
+  return {
+    momento: escolha(MOMENTOS, c.momento, 'Momento'),
+    pessoa: escolha(PESSOAS, c.pessoa ?? 'ambos', 'Pessoa'),
+    receitas: [...new Set(c.receitas as number[])],
+  };
+}
+
+/** Comer o que a roleta sorteou: registra a refeição e dá baixa de uma porção por pessoa de cada receita. */
+export async function comer(db: Db, nova: ComidaNova, fuso: string, agora: Date): Promise<Comida> {
+  const recs = await listarReceitas(db, nova.receitas, true);
+  if (recs.length !== nova.receitas.length) throw new Invalido('Receita não encontrada.');
+  const [c] = await db.insert(comidas).values({
+    data: dataNoFuso(fuso, agora), momento: nova.momento, pessoa: nova.pessoa, receitas: JSON.stringify(nova.receitas), em: agora.toISOString(),
+  }).returning();
+  const n = quemCome(nova.pessoa).length;
+  const baixa = await comandosDeBaixa(db, new Map(nova.receitas.map((id) => [id, n])), c!.id, agora);
+  if (baixa.length) await db.batch(baixa as [never, ...never[]]);
+  return (await comidasPor(db, [c!.id]))[0]!;
+}
+
+/** Desfazer: devolve ao estoque o que saiu e apaga a refeição. */
+export async function desfazerComida(db: Db, id: number): Promise<boolean> {
+  const [c] = await db.select({ id: comidas.id }).from(comidas).where(eq(comidas.id, id));
+  if (!c) return false;
+  const feitas = await db.select({ porcaoId: baixas.porcaoId, quantidade: baixas.quantidade, atual: porcoes.quantidade })
+    .from(baixas).innerJoin(porcoes, eq(porcoes.id, baixas.porcaoId)).where(eq(baixas.comidaId, id));
+  await db.batch([
+    db.delete(baixas).where(eq(baixas.comidaId, id)),
+    db.delete(comidas).where(eq(comidas.id, id)),
+    ...feitas.map((b) => db.update(porcoes).set({ quantidade: b.atual + b.quantidade, status: 'ativa' }).where(eq(porcoes.id, b.porcaoId))),
+  ]);
   return true;
+}
+
+async function paraComida(db: Db, linhas: (typeof comidas.$inferSelect)[]): Promise<Comida[]> {
+  const todas = [...new Set(linhas.flatMap((l) => ids(l.receitas)))];
+  const nomes = new Map((todas.length ? await db.select({ id: receitas.id, nome: receitas.nome }).from(receitas).where(inArray(receitas.id, todas)) : [])
+    .map((r) => [r.id, r.nome]));
+  return linhas.map((l) => ({
+    id: l.id, data: l.data, momento: escolha(MOMENTOS, l.momento, 'Momento'), pessoa: escolha(PESSOAS, l.pessoa, 'Pessoa'),
+    receitas: ids(l.receitas).map((receitaId) => ({ receitaId, nome: nomes.get(receitaId) ?? '?' })),
+  }));
+}
+
+const comidasPor = async (db: Db, lista: number[]) => paraComida(db, await db.select().from(comidas).where(inArray(comidas.id, lista)));
+
+export async function comidasDoDia(db: Db, data: string): Promise<Comida[]> {
+  return paraComida(db, await db.select().from(comidas).where(eq(comidas.data, data)).orderBy(asc(comidas.em)));
+}
+
+/** Receitas comidas de ontem para cá: a roleta evita repetir a proteína e o lanche de ontem. */
+export async function recentes(db: Db, hoje: string): Promise<number[]> {
+  const linhas = await db.select({ receitas: comidas.receitas }).from(comidas)
+    .where(gte(comidas.data, somaDias(hoje, -1))).orderBy(desc(comidas.em)).limit(6);
+  return [...new Set(linhas.flatMap((l) => ids(l.receitas)))];
 }
 
 /** Ajustar a quantidade de um lote (contagem na mão). */
@@ -216,45 +258,3 @@ export async function adicionarLote(db: Db, corpo: unknown, fuso: string, agora:
   });
   return listarEstoque(db);
 }
-
-/** Montar refeição com o que tem: uma porção por pessoa de cada base escolhida. */
-export async function montarComEstoque(db: Db, corpo: unknown, agora: Date): Promise<Lote[]> {
-  const c = (corpo ?? {}) as { receitas?: unknown; pessoas?: unknown };
-  const pessoas = Number(c.pessoas);
-  if (pessoas !== 1 && pessoas !== 2) throw new Invalido('A refeição é para 1 ou 2 pessoas.');
-  if (!Array.isArray(c.receitas) || !c.receitas.every(Number.isInteger)) throw new Invalido('Escolha as porções.');
-  const ids = [...new Set(c.receitas as number[])];
-  const estoque = await listarEstoque(db);
-  const { opcoes } = montagemPossivel(estoque, pessoas);
-  const papelDe = new Map(estoque.map((l) => [l.receitaId, l.papel]));
-  const usados = PAPEIS_DA_MONTAGEM.map((p) => ids.filter((id) => papelDe.get(id) === p));
-  if (ids.length !== PAPEIS_DA_MONTAGEM.length || usados.some((u) => u.length !== 1)) {
-    throw new Invalido('O almoço montado leva um de cada: arroz, feijão ou lentilha, proteína e legume.');
-  }
-  for (const [i, p] of PAPEIS_DA_MONTAGEM.entries()) {
-    if (!opcoes[p].some((o) => o.receitaId === usados[i]![0])) throw new Invalido('Não há porções suficientes de uma das bases.');
-  }
-  const comandos = await comandosDeBaixa(db, new Map(ids.map((id) => [id, pessoas])), null, agora);
-  await db.batch(comandos as [never, ...never[]]);
-  return listarEstoque(db);
-}
-
-/** Para as refeições de amanhã (segunda a sexta): o que está no congelador e sai hoje à noite. */
-export async function paraDescongelar(db: Db, hoje: string): Promise<Descongelar[]> {
-  const amanha = somaDias(hoje, 1);
-  const dia = diaDaGrade(amanha);
-  if (!dia) return [];
-  const semana = await lerSemana(db, segundaDe(amanha));
-  if (semana.status !== 'aprovada' && semana.status !== 'preparada') return [];
-  const pedidos = porcoesDaSemana(semana.refeicoes.filter((r) => r.dia === dia && !r.comidaEm), null);
-  if (!pedidos.size) return [];
-  const estoque = (await listarEstoque(db)).filter((l) => l.local === 'congelador' && pedidos.has(l.receitaId));
-  const saida = new Map<number, Descongelar>();
-  for (const l of estoque) {
-    const x = saida.get(l.receitaId) ?? { receitaId: l.receitaId, nome: l.nome, quantidade: 0, unidade: l.unidade };
-    x.quantidade = Math.min(pedidos.get(l.receitaId)!, x.quantidade + l.quantidade);
-    saida.set(l.receitaId, x);
-  }
-  return [...saida.values()];
-}
-

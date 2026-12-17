@@ -174,41 +174,38 @@ export const NOMES_PESSOA: Record<Pessoa, string> = { ambos: 'Os dois', rodnei: 
 
 export const NOMES_DIA: Record<Dia, string> = { 1: 'Segunda', 2: 'Terça', 3: 'Quarta', 4: 'Quinta', 5: 'Sexta' };
 
-/** Uma refeição da grade da semana. */
-export interface RefeicaoDaSemana {
-  id: number;
-  dia: Dia;
-  momento: Momento;
-  pessoa: Pessoa;
-  /** Prato do almoço ou lanche da janta; null = almoço montado só com bases. */
-  receitaId: number | null;
-  /** Bases e salada do almoço (arroz, feijão, salada...). */
-  acompanhamentos: number[];
-  fixada: boolean;
-  comidaEm: string | null;
-}
+/**
+ * Categorias da semana por blocos e da roleta. Proteína é prato pronto (strogonoff, carne de panela)
+ * ou base de proteína (carne moída, frango desfiado); as outras bases vão pelo papel.
+ */
+export const CATEGORIAS = ['proteina', 'carboidrato', 'leguminosa', 'legume', 'salada', 'lanche', 'doce'] as const;
+export type Categoria = (typeof CATEGORIAS)[number];
+export const NOMES_CATEGORIA: Record<Categoria, string> = {
+  proteina: 'Proteínas', carboidrato: 'Carboidrato', leguminosa: 'Feijão', legume: 'Legumes',
+  salada: 'Salada', lanche: 'Lanches da janta', doce: 'Doce',
+};
 
-/** O que a tela manda para pôr uma refeição numa célula. */
-export interface RefeicaoNova {
-  dia: Dia;
-  momento: Momento;
-  pessoa: Pessoa;
-  receitaId: number | null;
-  acompanhamentos: number[];
+/** Um bloco da semana: uma receita feita no domingo e quantas porções fazer. */
+export interface Bloco {
+  receitaId: number;
+  porcoes: number;
+  /** "Gerar semana" não troca o bloco fixado. */
+  fixado: boolean;
 }
 
 export interface Semana {
   /** Data da segunda-feira, AAAA-MM-DD. */
   segunda: string;
   status: StatusSemana;
-  doceReceitaId: number | null;
   aprovadaEm: string | null;
   domingoFeitoEm: string | null;
-  refeicoes: RefeicaoDaSemana[];
+  blocos: Bloco[];
   /** As receitas que a semana usa (inclusive arquivadas), para mostrar e validar. */
   receitas: Receita[];
   /** Limite de refeições "contém lactose" por semana de cada morador; null = sem limite. */
   limites: Record<Morador, number | null>;
+  /** Receitas da semana anterior: a roleta evita repetir. */
+  semanaPassada: number[];
 }
 
 export interface ItemDeCompra {
@@ -233,6 +230,22 @@ export interface ItemAvulso {
   secao: Secao;
 }
 
+/** Uma refeição comida, com o que saiu do estoque. */
+export interface Comida {
+  id: number;
+  data: string;
+  momento: Momento;
+  pessoa: Pessoa;
+  receitas: { receitaId: number; nome: string }[];
+}
+
+/** O que a tela manda ao comer o que a roleta sorteou. */
+export interface ComidaNova {
+  momento: Momento;
+  pessoa: Pessoa;
+  receitas: number[];
+}
+
 /** Resposta de GET /api/hoje. */
 export interface Hoje {
   /** AAAA-MM-DD no fuso da casa. */
@@ -240,30 +253,10 @@ export interface Hoje {
   semana: Semana;
   /** Semanas seguidas com o domingo feito (conta a partir da última). */
   sequencia: number;
-  /** Para as refeições de amanhã: o que sai do congelador hoje à noite. */
-  descongelar: Descongelar[];
-}
-
-/** Receita nova que a IA propôs, esperando aprovação na tela. */
-export interface Proposta {
-  id: number;
-  receita: ReceitaNova;
-  /** Por que a IA sugeriu. */
-  motivo: string | null;
-}
-
-/** Resposta de "Sugerir de novo" e do pedido livre. */
-export interface Sugestao {
-  semana: Semana;
-  explicacao: string;
-  /** Receitas novas que entraram na fila de aprovação. */
-  propostas: number;
-}
-
-/** Uma troca sugerida pela IA para uma célula. */
-export interface Alternativa {
-  refeicao: RefeicaoNova;
-  motivo: string;
+  /** O que foi comido hoje. */
+  comidas: Comida[];
+  /** Receitas comidas nas últimas refeições (de ontem para cá): a roleta evita repetir. */
+  recentes: number[];
 }
 
 export const UNIDADES_PORCAO = ['cubo', 'pote', 'saco', 'fatia', 'unidade'] as const;
@@ -314,6 +307,3 @@ export interface Lote {
   venceEm: string | null;
   local: Local;
 }
-
-/** O que passar do congelador para a geladeira hoje à noite. */
-export interface Descongelar { receitaId: number; nome: string; quantidade: number; unidade: UnidadePorcao }

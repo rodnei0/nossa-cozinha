@@ -37,9 +37,6 @@
   "vars": {
     "TEAM_DOMAIN": "bitter-rice-980e.cloudflareaccess.com",
     "POLICY_AUD": "0d4889cfb1d7d29cec32fc22ea68abb51413d495ed7c4a009640bdd058877f7a",
-    "FUSO": "America/Cuiaba",
-    // Modelo do Gemini para as sugestões (entrega 3). Para ver os que a chave enxerga: GET /api/ia/modelos.
-    // A chave é o secret GEMINI_API_KEY (README, "Entrega 3").
-    "GEMINI_MODELO": "gemini-4-neon"
+    "FUSO": "America/Cuiaba"
   }
 }

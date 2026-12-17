@@ -27,15 +27,31 @@ afterAll(async () => {
   if (p) await (await p).dispose();
 });
 
-/** Apaga todas as tabelas (as filhas antes das mães: ordem inversa da criação) e aplica as migrações de novo. */
+/**
+ * Apaga todas as tabelas (cada uma só depois das que apontam para ela, porque uma coluna nova pode apontar
+ * para uma tabela mais nova) e aplica as migrações de novo.
+ */
 async function zerar(db: D1Database): Promise<void> {
   const { results } = await db.prepare(
-    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY rowid DESC",
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'",
   ).all<{ name: string }>();
-  if (results.length) {
+  const nomes = results.map((t) => t.name);
+  const aponta = new Map<string, Set<string>>();
+  for (const n of nomes) {
+    const fks = await db.prepare(`SELECT "table" AS mae FROM pragma_foreign_key_list(?)`).bind(n).all<{ mae: string }>();
+    aponta.set(n, new Set(fks.results.map((f) => f.mae).filter((m) => m !== n)));
+  }
+  const ordem: string[] = [];
+  const restam = new Set(nomes);
+  while (restam.size) {
+    const livre = [...restam].find((n) => ![...restam].some((x) => x !== n && aponta.get(x)!.has(n))) ?? [...restam][0]!;
+    ordem.push(livre);
+    restam.delete(livre);
+  }
+  if (ordem.length) {
     await db.batch([
       db.prepare('PRAGMA defer_foreign_keys = on'),
-      ...results.map((t) => db.prepare(`DROP TABLE "${t.name.replace(/"/g, '""')}"`)),
+      ...ordem.map((n) => db.prepare(`DROP TABLE "${n.replace(/"/g, '""')}"`)),
     ]);
   }
   await db.batch(comandos().map((c) => db.prepare(c)));

@@ -6,5 +6,3 @@ LOGIN_DEV=1
 DEV_EMAIL=rodnei@exemplo.com
 MORADORES=rodnei=rodnei@exemplo.com,erika=erika@exemplo.com
 
-# Entrega 3: chave do Gemini (Google AI Studio) para as sugestões. Opcional no computador.
-# GEMINI_API_KEY=
