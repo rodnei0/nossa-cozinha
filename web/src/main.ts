@@ -13,6 +13,7 @@ import { telaGuia } from './telas/guia.js';
 import { telaHoje } from './telas/hoje.js';
 import { telaIngredientes } from './telas/ingredientes.js';
 import { telaEditarReceita, telaReceita } from './telas/receita.js';
+import { telaPropostas } from './telas/propostas.js';
 import { telaReceitas } from './telas/receitas.js';
 import { telaCelula, telaDoce, telaSemana } from './telas/semana.js';
 
@@ -32,6 +33,7 @@ const ROTAS: [RegExp, Tela, string][] = [
   [rota(`semana/${DATA}`), telaSemana, 'semana'],
   [rota(`semana/${DATA}/doce`), telaDoce, 'semana'],
   [rota(`semana/${DATA}/([1-5])/(almoco|janta)`), telaCelula, 'semana'],
+  [rota('propostas'), telaPropostas, 'semana'],
   [rota('compras'), telaCompras, 'compras'],
   [rota(`compras/${DATA}`), telaCompras, 'compras'],
   [rota('domingo'), telaEmBreve('domingo'), 'domingo'],

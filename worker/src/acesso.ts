@@ -18,6 +18,12 @@ export interface Ambiente {
   LOGIN_DEV?: string;
   /** Com LOGIN_DEV: e-mail de quem entra quando o pedido não diz (cabeçalho x-dev-email). */
   DEV_EMAIL?: string;
+  /** Secret: chave da API do Gemini (Google AI Studio). */
+  GEMINI_API_KEY?: string;
+  /** Nome do modelo do Gemini (wrangler.jsonc). */
+  GEMINI_MODELO?: string;
+  /** Só nos testes: responde no lugar do Gemini (nunca chama a API de verdade). */
+  IA_FALSA?: (pedido: { sistema: string; texto: string }) => Promise<string>;
 }
 
 const NOMES: Record<string, string> = { rodnei: 'Rodnei', erika: 'Erika' };

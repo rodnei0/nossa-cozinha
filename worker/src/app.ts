@@ -12,7 +12,11 @@ import {
   LIMITE_INICIAL, aprovarSemana, apagarAvulso, criarAvulso, definirDoce, lerAvulso, lerHoje, lerRefeicaoNova, lerSegunda,
   lerSemana, listarCompras, marcarComida, marcarComprado, publica, reabrirSemana, salvarRefeicao, tirarRefeicao,
 } from './semana.js';
-import type { Dia } from '../../comum/tipos.js';
+import { DIAS, MOMENTOS, PESSOAS, type Dia, type Momento, type Pessoa } from '../../comum/tipos.js';
+import {
+  ErroIa, aprovarProposta, geminiDe, listarModelos, listarPropostas, recusarProposta, sugerirAlternativas, sugerirSemana,
+} from './ia.js';
+import { fixarRefeicao } from './semana.js';
 
 type Contexto = { Bindings: Ambiente; Variables: { db: Db; morador: Morador } };
 
@@ -33,6 +37,7 @@ export const app = new Hono<Contexto>().basePath('/api');
 
 app.onError((err, c) => {
   if (err instanceof Invalido) return c.json({ erro: err.message }, 400);
+  if (err instanceof ErroIa) return c.json({ erro: err.message }, err.status);
   console.error(err);
   return c.json({ erro: 'Erro no servidor.' }, 500);
 });
@@ -125,7 +130,7 @@ app.put('/semanas/:segunda/refeicoes', async (c) =>
 
 app.delete('/semanas/:segunda/refeicoes/:dia/:momento/:pessoa', async (c) => {
   const dia = Number(c.req.param('dia'));
-  if (![1, 2, 3, 4, 5].includes(dia)) return c.json({ erro: 'Dia inválido.' }, 400);
+  if (!DIAS.includes(dia as Dia)) return c.json({ erro: 'Dia inválido.' }, 400);
   return c.json(await tirarRefeicao(c.var.db, lerSegunda(c.req.param('segunda')), dia as Dia, c.req.param('momento'), c.req.param('pessoa')));
 });
 
@@ -167,3 +172,47 @@ app.delete('/compras/:id', async (c) => {
   if (!id || !(await apagarAvulso(c.var.db, id))) return c.json({ erro: 'Item avulso não encontrado.' }, 404);
   return c.body(null, 204);
 });
+
+app.patch('/semanas/:segunda/refeicoes/:dia/:momento/:pessoa/fixada', async (c) => {
+  const dia = Number(c.req.param('dia'));
+  const fixada = ((await corpo(c)) as { fixada?: unknown } | null)?.fixada;
+  if (!DIAS.includes(dia as Dia)) return c.json({ erro: 'Dia inválido.' }, 400);
+  if (typeof fixada !== 'boolean') return c.json({ erro: 'Diga se fica fixada.' }, 400);
+  return c.json(await fixarRefeicao(c.var.db, lerSegunda(c.req.param('segunda')), dia as Dia, c.req.param('momento'), c.req.param('pessoa'), fixada));
+});
+
+/* ---------- IA ---------- */
+
+app.post('/semanas/:segunda/sugerir', async (c) => {
+  const segunda = lerSegunda(c.req.param('segunda'));
+  const pedido = ((await corpo(c)) as { pedido?: unknown } | null)?.pedido;
+  if (pedido !== undefined && pedido !== null && (typeof pedido !== 'string' || pedido.length > 300)) {
+    return c.json({ erro: 'O pedido pode ter até 300 letras.' }, 400);
+  }
+  return c.json(await sugerirSemana(c.var.db, geminiDe(c.env), segunda, typeof pedido === 'string' && pedido.trim() ? pedido.trim() : null));
+});
+
+app.post('/semanas/:segunda/alternativas', async (c) => {
+  const segunda = lerSegunda(c.req.param('segunda'));
+  const b = ((await corpo(c)) ?? {}) as { dia?: unknown; momento?: unknown; pessoa?: unknown };
+  if (!DIAS.includes(b.dia as Dia) || !MOMENTOS.includes(b.momento as Momento) || !PESSOAS.includes(b.pessoa as Pessoa)) {
+    return c.json({ erro: 'Diga o dia, a refeição e para quem.' }, 400);
+  }
+  return c.json(await sugerirAlternativas(c.var.db, geminiDe(c.env), segunda, { dia: b.dia as Dia, momento: b.momento as Momento, pessoa: b.pessoa as Pessoa }));
+});
+
+app.get('/propostas', async (c) => c.json(await listarPropostas(c.var.db)));
+
+app.post('/propostas/:id/aprovar', async (c) => {
+  const id = idDe(c.req.param('id'));
+  const r = id ? await aprovarProposta(c.var.db, id) : null;
+  return r ? c.json(r, 201) : c.json({ erro: 'Proposta não encontrada.' }, 404);
+});
+
+app.delete('/propostas/:id', async (c) => {
+  const id = idDe(c.req.param('id'));
+  if (!id || !(await recusarProposta(c.var.db, id))) return c.json({ erro: 'Proposta não encontrada.' }, 404);
+  return c.body(null, 204);
+});
+
+app.get('/ia/modelos', async (c) => c.json({ atual: c.env.GEMINI_MODELO ?? null, disponiveis: await listarModelos(c.env) }));

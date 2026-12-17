@@ -5,7 +5,7 @@ import {
 } from '../../../comum/regras.js';
 import {
   DIAS, MOMENTOS, NOMES_DIA, NOMES_LACTOSE, NOMES_MOMENTO, NOMES_PAPEL, PAPEIS,
-  type Dia, type Momento, type Pessoa, type Receita, type RefeicaoNova, type Semana,
+  type Alternativa, type Dia, type Momento, type Pessoa, type Proposta, type Receita, type RefeicaoNova, type Semana, type Sugestao,
 } from '../../../comum/tipos.js';
 import { api } from '../api.js';
 import { dataDeHoje, receitas as todasReceitas } from '../estado.js';
@@ -28,6 +28,9 @@ export function nomeDaSemana(segunda: string, hoje: string): string {
 
 const buscaSemana = (segunda: string) => api<Semana>(`/semanas/${segunda}`);
 
+/** Explicação da última sugestão da IA, mostrada uma vez ao redesenhar a semana. */
+let mensagemIa: string | null = null;
+
 /** Linhas da semana para as regras. */
 const paraRegra = (s: Semana): RefeicaoDaRegra[] => s.refeicoes.map(({ dia, momento, pessoa, receitaId, acompanhamentos }) => ({ dia, momento, pessoa, receitaId, acompanhamentos }));
 
@@ -46,7 +49,7 @@ function celula(s: Semana, dia: Dia, momento: Momento, receitas: Map<number, Rec
     const rodnei = quemCome(r.pessoa).includes('rodnei') && res.lactose === 'contem' && s.limites.rodnei !== null;
     return html`<div class="parte">
       ${r.pessoa !== 'ambos' ? html`<p class="quem">${r.pessoa === 'rodnei' ? 'Rodnei' : 'Erika'}</p>` : ''}
-      <p class="prato">${res.titulo}</p>
+      <p class="prato">${res.titulo}${r.fixada ? html` <span class="fixo" title="Fixado: a IA não troca">fixo</span>` : ''}</p>
       ${r.receitaId === null && res.detalhe ? html`<p class="detalhe">${res.detalhe}</p>` : ''}
       ${rodnei ? html`<span class="selo">Lactase</span>` : pontoLactose(res.lactose)}
     </div>`;
@@ -60,7 +63,7 @@ function celula(s: Semana, dia: Dia, momento: Momento, receitas: Map<number, Rec
 export async function telaSemana(alvo: HTMLElement, [segundaPedida]: string[]): Promise<void> {
   const hoje = await dataDeHoje();
   const segunda = segundaPedida && segundaDe(segundaPedida) === segundaPedida ? segundaPedida : proximaSegunda(hoje);
-  const s = await buscaSemana(segunda);
+  const [s, propostas] = await Promise.all([buscaSemana(segunda), api<Proposta[]>('/propostas')]);
   const receitas = porId(s.receitas);
   const entrada = { refeicoes: paraRegra(s), doceReceitaId: s.doceReceitaId, receitas: s.receitas, limites: s.limites };
   const problemas = validarSemana(entrada);
@@ -80,10 +83,16 @@ export async function telaSemana(alvo: HTMLElement, [segundaPedida]: string[]): 
       </div>
     </header>
     ${rascunho ? html`<div class="linha-botoes">
-      <button class="botao contorno cresce" data-ia>${icone('brilho', 18)}Sugerir de novo</button>
-      <button class="botao claro" data-ia>Pedido livre</button>
+      <button class="botao contorno cresce" id="sugerir">${icone('brilho', 18)}Sugerir de novo</button>
+      <button class="botao claro" id="abre-pedido" aria-expanded="false">Pedido livre</button>
     </div>
-    <div class="aviso info" id="aviso-ia" role="status" hidden>A sugestão pela IA chega na próxima etapa. Por enquanto, toque em cada refeição para escolher.</div>`
+    <form class="cartao" id="form-pedido" hidden novalidate>
+      <label class="campo"><span>O que vocês querem nesta semana?</span>
+        <textarea name="pedido" maxlength="300" rows="2" placeholder="Ex.: essa semana quero cabotiá" style="padding:10px 12px;min-height:64px"></textarea></label>
+      <button class="botao" type="submit">${icone('brilho', 18)}Pedir à IA</button>
+    </form>
+    <div class="aviso info" id="aviso-ia" role="status" ${mensagemIa ? '' : html`hidden`}>${mensagemIa ?? ''}</div>
+    ${s.refeicoes.some((r) => r.fixada) ? html`<p class="sobre" style="font-weight:500">A IA mantém as refeições marcadas como "fixo".</p>` : ''}`
     : html`<div class="aviso info" role="status">Cardápio aprovado. A lista de compras já está pronta.</div>`}
     <div class="grade-semana">
       <div class="linha cabeca"><span></span><span>Almoço</span><span>Janta</span></div>
@@ -113,14 +122,50 @@ export async function telaSemana(alvo: HTMLElement, [segundaPedida]: string[]): 
           ${s.status === 'aprovada' ? html`<button class="botao claro" id="reabrir">Reabrir para mudar</button>` : ''}
         </div>`}
     <div class="aviso erro" id="erro" role="alert" hidden></div>
+    ${propostas.length ? html`<a class="numero" href="#/propostas"><p class="rotulo">Receitas novas da IA</p>
+      <p class="valor">${propostas.length === 1 ? '1 esperando aprovação' : `${propostas.length} esperando aprovação`}</p></a>` : ''}
     <nav class="links-banco" aria-label="Banco de receitas">
       <a href="#/receitas">Receitas</a><a href="#/ingredientes">Ingredientes</a><a href="#/guia">Guia de congelamento</a>
     </nav>`.texto;
+  mensagemIa = null;
 
   const erro = alvo.querySelector<HTMLElement>('#erro');
-  for (const b of alvo.querySelectorAll('[data-ia]')) {
-    b.addEventListener('click', () => { alvo.querySelector<HTMLElement>('#aviso-ia')!.hidden = false; });
-  }
+  const formPedido = alvo.querySelector<HTMLFormElement>('#form-pedido');
+  /** Chama a IA; enquanto pensa, os botões ficam parados. */
+  const pedeIa = async (pedido: string | null) => {
+    const botoes = alvo.querySelectorAll<HTMLButtonElement>('#sugerir, #abre-pedido, #form-pedido button');
+    const aviso = alvo.querySelector<HTMLElement>('#aviso-ia')!;
+    for (const b of botoes) b.disabled = true;
+    mostraErro(erro, null);
+    aviso.hidden = false;
+    aviso.textContent = 'A IA está montando a semana… leva alguns segundos.';
+    try {
+      const r = await api<Sugestao>(`/semanas/${segunda}/sugerir`, 'POST', { pedido });
+      mensagemIa = [r.explicacao, r.propostas ? `Ela também sugeriu ${r.propostas === 1 ? 'uma receita nova' : `${r.propostas} receitas novas`}: veja embaixo.` : '']
+        .filter(Boolean).join(' ') || 'Semana sugerida pela IA. Troque o que quiser e aprove.';
+      redesenha();
+    } catch (e) {
+      aviso.hidden = true;
+      mostraErro(erro, (e as Error).message);
+      for (const b of botoes) b.disabled = false;
+    }
+  };
+  alvo.querySelector('#sugerir')?.addEventListener('click', () => {
+    const cheia = s.refeicoes.some((r) => !r.fixada);
+    if (cheia && !confirm('Sugerir de novo troca as refeições que não estão fixadas. Continuar?')) return;
+    void pedeIa(null);
+  });
+  alvo.querySelector('#abre-pedido')?.addEventListener('click', (ev) => {
+    formPedido!.hidden = !formPedido!.hidden;
+    (ev.currentTarget as HTMLElement).setAttribute('aria-expanded', String(!formPedido!.hidden));
+    if (!formPedido!.hidden) formPedido!.querySelector('textarea')!.focus();
+  });
+  formPedido?.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const pedido = String(new FormData(formPedido).get('pedido') ?? '').trim();
+    if (!pedido) return;
+    void pedeIa(pedido);
+  });
   alvo.querySelector('#aprovar')?.addEventListener('click', async (ev) => {
     const b = ev.currentTarget as HTMLButtonElement;
     b.disabled = true;
@@ -166,6 +211,13 @@ export async function telaCelula(alvo: HTMLElement, [segunda, diaTexto, momentoT
     <a class="botao claro" href="${voltar}" style="align-self:flex-start;min-height:40px">${icone('voltar', 18)}Cardápio</a>
     <header class="topo"><div><p class="sobre">${nomeDaSemana(segunda!, hoje)} · ${textoDoDia(dataDoDia(segunda!, dia))}</p><h1>${NOMES_MOMENTO[momento]}</h1></div></header>
     <div class="chips" role="group" aria-label="Para quem" id="pessoas"></div>
+    <section class="cartao" style="gap:8px" ${s.status === 'rascunho' ? '' : html`hidden`}>
+      <div class="linha-botoes">
+        <button class="botao contorno cresce" id="alternativas">${icone('brilho', 18)}Sugestões da IA</button>
+        ${naCelula.length ? html`<button class="botao claro" id="fixar" aria-pressed="false">Fixar</button>` : ''}
+      </div>
+      <div id="lista-alternativas" class="escolhas"></div>
+    </section>
     <section class="cartao" style="gap:6px">
       <h2 class="secao" style="margin:0">${momento === 'almoco' ? 'Prato' : 'Lanche'}</h2>
       <label class="busca">${icone('busca', 18)}<input type="search" id="busca" placeholder="Buscar" aria-label="Buscar ${momento === 'almoco' ? 'prato' : 'lanche'}"></label>
@@ -245,7 +297,25 @@ export async function telaCelula(alvo: HTMLElement, [segunda, diaTexto, momentoT
     </div>`)}`.texto;
   };
 
-  const desenhaTudo = () => { desenhaPessoas(); desenhaPrincipais(); desenhaAcomp(); desenhaProblemas(); };
+  const elAlt = alvo.querySelector<HTMLElement>('#lista-alternativas')!;
+  let alternativas: Alternativa[] = [];
+  const desenhaAlternativas = () => {
+    elAlt.innerHTML = html`${alternativas.map((a, n) => {
+      const res = resumoDaRefeicao({ ...a.refeicao, id: 0, fixada: false, comidaEm: null }, mapa);
+      return html`<button class="escolha" data-alternativa="${n}" aria-pressed="${escolheu && escolha.receitaId === a.refeicao.receitaId && escolha.acompanhamentos.join() === a.refeicao.acompanhamentos.join()}">
+        <span class="marca"></span><span class="textos"><span class="nome">${res.titulo}</span><small>${a.motivo || res.detalhe}</small></span>${pontoLactose(res.lactose)}</button>`;
+    })}`.texto;
+  };
+  const botaoFixar = alvo.querySelector<HTMLButtonElement>('#fixar');
+  const desenhaFixar = () => {
+    if (!botaoFixar) return;
+    const existente = naCelula.find((r) => r.pessoa === escolha.pessoa);
+    botaoFixar.hidden = !existente;
+    botaoFixar.setAttribute('aria-pressed', String(!!existente?.fixada));
+    botaoFixar.textContent = existente?.fixada ? 'Fixado' : 'Fixar';
+  };
+
+  const desenhaTudo = () => { desenhaPessoas(); desenhaPrincipais(); desenhaAcomp(); desenhaProblemas(); desenhaFixar(); };
 
   alvo.querySelector<HTMLInputElement>('#busca')!.addEventListener('input', (ev) => {
     busca = (ev.target as HTMLInputElement).value;
@@ -259,6 +329,29 @@ export async function telaCelula(alvo: HTMLElement, [segunda, diaTexto, momentoT
       const existente = naCelula.find((r) => r.pessoa === escolha.pessoa);
       if (existente) { escolha.receitaId = existente.receitaId; escolha.acompanhamentos = [...existente.acompanhamentos]; }
       desenhaTudo();
+    } else if (b.dataset.alternativa) {
+      const a = alternativas[Number(b.dataset.alternativa)]!;
+      escolha.receitaId = a.refeicao.receitaId;
+      escolha.acompanhamentos = [...a.refeicao.acompanhamentos];
+      escolheu = true;
+      desenhaAlternativas(); desenhaPrincipais(); desenhaAcomp(); desenhaProblemas();
+    } else if (b.id === 'alternativas') {
+      b.disabled = true;
+      mostraErro(erro, null);
+      elAlt.innerHTML = html`<p class="sobre" style="padding:8px 0">A IA está pensando…</p>`.texto;
+      try {
+        alternativas = await api<Alternativa[]>(`/semanas/${segunda}/alternativas`, 'POST', { dia, momento, pessoa: escolha.pessoa });
+        desenhaAlternativas();
+      } catch (e) { elAlt.innerHTML = ''; mostraErro(erro, (e as Error).message); }
+      b.disabled = false;
+    } else if (b.id === 'fixar') {
+      const existente = naCelula.find((r) => r.pessoa === escolha.pessoa);
+      if (!existente) return;
+      try {
+        await api(`/semanas/${segunda}/refeicoes/${dia}/${momento}/${existente.pessoa}/fixada`, 'PATCH', { fixada: !existente.fixada });
+        existente.fixada = !existente.fixada;
+        desenhaFixar();
+      } catch (e) { mostraErro(erro, (e as Error).message); }
     } else if (b.dataset.principal !== undefined) {
       escolha.receitaId = b.dataset.principal ? Number(b.dataset.principal) : null;
       escolheu = true;

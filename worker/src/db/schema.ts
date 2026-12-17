@@ -112,3 +112,14 @@ export const compras = sqliteTable('compras', {
   comprado: integer('comprado', { mode: 'boolean' }).notNull().default(false),
   receitas: text('receitas').notNull().default('[]'),
 });
+
+/**
+ * Receitas novas que a IA propôs. Só viram receita depois de aprovadas na tela.
+ * `dados` é a ReceitaNova (JSON) já com os ids dos ingredientes.
+ */
+export const propostas = sqliteTable('propostas', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  dados: text('dados').notNull(),
+  motivo: text('motivo'),
+  criadaEm: text('criada_em').notNull().default(sql`CURRENT_TIMESTAMP`),
+});

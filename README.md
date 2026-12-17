@@ -27,6 +27,22 @@ O plano completo está em [`docs/especificacao.md`](docs/especificacao.md) e as 
 
 A migração `0002_semana.sql` cria as tabelas `passos`, `semanas`, `refeicoes` e `compras` e a coluna `receitas.papel`. A `0003_preparo.sql` traz quantidades, papéis e passos, gerada de `worker/src/dados/preparo.ts` por `pnpm --filter worker preparo`: só preenche o que ainda está vazio, então não desfaz o que vocês mudarem pela tela.
 
+## Entrega 3: sugestões com IA
+
+- **Sugerir de novo**: o Gemini monta a semana inteira seguindo as regras (almoço com arroz, feijão, proteína, legume e salada; janta lanche; limite de lactose do Rodnei; 1 doce; até 3 refeições com a mesma proteína; nada de fígado e beterraba; sem repetir prato da semana passada). Ele recebe o banco de receitas e as duas últimas semanas. As refeições marcadas como **fixo** não mudam.
+- **Pedido livre**: um texto como "essa semana quero cabotiá" vai junto com o pedido.
+- **Sugestões da IA** dentro de uma refeição: três trocas que cabem no resto da semana. **Fixar** protege a refeição da próxima sugestão.
+- Toda resposta passa pelas regras de `comum/regras.ts` no Worker. Se violar, a IA recebe os problemas e tenta de novo (no máximo 2 vezes); se ainda assim não servir, nada muda e a tela avisa.
+- **Receitas novas**: a IA pode propor até 2 receitas que não existem. Elas aparecem em "Receitas novas da IA" (na tela Semana) e só entram no banco depois de aprovadas. O prazo no congelador fica em branco para ser preenchido pelo guia.
+
+### Configurar a chave do Gemini (uma vez)
+
+1. Crie a chave em [Google AI Studio](https://aistudio.google.com/apikey) (botão *Create API key*).
+2. No painel da Cloudflare: Workers & Pages → Worker `nossa-cozinha` → Settings → Variables and Secrets → Add → tipo **Secret**, nome `GEMINI_API_KEY`, valor a chave. Salve (o Worker reinicia sozinho).
+3. O modelo fica em `GEMINI_MODELO` no `wrangler.jsonc` (hoje `gemini-4-argon`). Para ver os modelos que a sua chave enxerga, abra `https://cozinha.rodnei.dev/api/ia/modelos` logado. Para trocar, mude o `wrangler.jsonc` num PR.
+
+No computador, ponha `GEMINI_API_KEY=...` no `.dev.vars` (que não vai para o Git).
+
 ## Como funciona
 
 - `web/`: a tela (Vite + TypeScript). O build vai para `web/dist`, que o Cloudflare serve direto.

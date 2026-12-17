@@ -3,7 +3,7 @@ import {
   dataNoFuso, proximaSegunda, segundaDe, sequenciaDeDomingos, textoDaSemana, textoDoDia,
 } from '../../comum/datas.js';
 import {
-  celulasFaltando, errosNovos, formataQuantidade, impedimentosDeAprovar, lactoseNaSemana, somarCompras, validarSemana,
+  celulasFaltando, errosNovos, formataQuantidade, repetidosDaSemanaAnterior, impedimentosDeAprovar, lactoseNaSemana, somarCompras, validarSemana,
   type EntradaDaSemana, type ReceitaDaRegra, type RefeicaoDaRegra,
 } from '../../comum/regras.js';
 import type { Lactose, Papel, Secao, TipoDeReceita } from '../../comum/tipos.js';
@@ -123,6 +123,16 @@ describe('outras regras da semana', () => {
     const quase = [1, 2, 3, 4, 5].flatMap((d) => [almoco(d as 1, R.strogonoff.id), janta(d as 1, R.pizza.id, 'erika')]);
     expect(celulasFaltando(quase)).toHaveLength(5);
     expect(impedimentosDeAprovar(semana(quase))[0]).toContain('Falta escolher 5 refeições');
+  });
+});
+
+describe('repetição entre semanas', () => {
+  it('prato ou lanche da semana passada vira aviso, menos se fixado; bases podem repetir', () => {
+    const anterior = [janta(1, R.hamburguer.id), almoco(2, R.strogonoff.id)];
+    const agora = [{ ...janta(3, R.hamburguer.id) }, { ...almoco(1, R.strogonoff.id), fixada: true }];
+    const p = repetidosDaSemanaAnterior(agora, anterior, TODAS);
+    expect(p.map((x) => x.mensagem)).toEqual(['"Hambúrguer" já estava na semana passada. Troque ou fixe o prato.']);
+    expect(p[0]!.gravidade).toBe('aviso');
   });
 });
 
