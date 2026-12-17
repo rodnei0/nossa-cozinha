@@ -234,3 +234,25 @@ export interface Hoje {
   /** Semanas seguidas com o domingo feito (conta a partir da última). */
   sequencia: number;
 }
+
+/** Receita nova que a IA propôs, esperando aprovação na tela. */
+export interface Proposta {
+  id: number;
+  receita: ReceitaNova;
+  /** Por que a IA sugeriu. */
+  motivo: string | null;
+}
+
+/** Resposta de "Sugerir de novo" e do pedido livre. */
+export interface Sugestao {
+  semana: Semana;
+  explicacao: string;
+  /** Receitas novas que entraram na fila de aprovação. */
+  propostas: number;
+}
+
+/** Uma troca sugerida pela IA para uma célula. */
+export interface Alternativa {
+  refeicao: RefeicaoNova;
+  motivo: string;
+}

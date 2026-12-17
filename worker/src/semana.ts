@@ -165,6 +165,18 @@ export async function tirarRefeicao(db: Db, segunda: string, dia: Dia, momento: 
   return publica(await lerSemana(db, segunda));
 }
 
+/** Fixar: a IA não troca a refeição quando sugere a semana de novo. */
+export async function fixarRefeicao(db: Db, segunda: string, dia: Dia, momento: string, pessoa: string, fixada: boolean): Promise<Semana> {
+  const s = await lerSemana(db, segunda);
+  soRascunho(s);
+  const r = s.id === null ? [] : await db.update(refeicoes).set({ fixada }).where(and(
+    eq(refeicoes.semanaId, s.id), eq(refeicoes.dia, dia),
+    eq(refeicoes.momento, escolha(MOMENTOS, momento, 'Momento')), eq(refeicoes.pessoa, escolha(PESSOAS, pessoa, 'Pessoa')),
+  )).returning({ id: refeicoes.id });
+  if (!r.length) throw new Invalido('Refeição não encontrada.');
+  return publica(await lerSemana(db, segunda));
+}
+
 export async function definirDoce(db: Db, segunda: string, receitaId: number | null): Promise<Semana> {
   const antes = await lerSemana(db, segunda);
   soRascunho(antes);

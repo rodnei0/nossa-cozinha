@@ -311,3 +311,29 @@ export function formataQuantidade(q: number | null, unidade: string | null, comp
   if (u === 'fatia') return `${numero(valor, 2)} ${valor > 1 ? 'fatias' : 'fatia'}`;
   return `${numero(valor, 2)} ${u}`.trim();
 }
+
+/**
+ * "O mesmo prato pronto não se repete em 2 semanas seguidas, salvo se fixado": pratos e lanches
+ * da semana que também estavam na anterior. Bases e saladas podem repetir.
+ */
+export function repetidosDaSemanaAnterior(
+  refeicoes: (RefeicaoDaRegra & { fixada?: boolean })[],
+  anterior: Pick<RefeicaoDaRegra, 'receitaId'>[],
+  receitas: ReceitaDaRegra[],
+): Problema[] {
+  const porId = new Map(receitas.map((r) => [r.id, r]));
+  const antes = new Set(anterior.map((r) => r.receitaId).filter((id): id is number => id !== null));
+  const vistos = new Set<number>();
+  const problemas: Problema[] = [];
+  for (const r of refeicoes) {
+    if (r.fixada || r.receitaId === null || !antes.has(r.receitaId) || vistos.has(r.receitaId)) continue;
+    const rec = porId.get(r.receitaId);
+    if (!rec || (rec.tipo !== 'prato' && rec.tipo !== 'lanche')) continue;
+    vistos.add(r.receitaId);
+    problemas.push({
+      chave: `repetido:${r.receitaId}`, gravidade: 'aviso', dia: r.dia, momento: r.momento,
+      mensagem: `"${rec.nome}" já estava na semana passada. Troque ou fixe o prato.`,
+    });
+  }
+  return problemas;
+}
