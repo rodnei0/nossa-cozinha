@@ -40,6 +40,6 @@
     "FUSO": "America/Cuiaba",
     // Modelo do Gemini para as sugestões (entrega 3). Para ver os que a chave enxerga: GET /api/ia/modelos.
     // A chave é o secret GEMINI_API_KEY (README, "Entrega 3").
-    "GEMINI_MODELO": "gemini-4-argon"
+    "GEMINI_MODELO": "gemini-4-neon"
   }
 }

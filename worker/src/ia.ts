@@ -49,16 +49,22 @@ export function geminiDe(env: Ambiente): ChamaGemini {
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: sistema }] },
           contents: [{ role: 'user', parts: [{ text: texto }] }],
-          generationConfig: { responseMimeType: 'application/json', temperature: 0.9 },
+          // Os Gemini 4 ignoram temperature (ou recusam fora da faixa): fica o padrão do modelo.
+          generationConfig: { responseMimeType: 'application/json' },
         }),
       });
     } catch {
       throw new ErroIa('Não deu para falar com o Gemini. Tente de novo.');
     }
     if (!r.ok) {
-      console.error('Gemini', r.status, (await r.text()).slice(0, 500));
-      if (r.status === 400 || r.status === 404) throw new ErroIa(`O Gemini recusou o pedido (${r.status}). Confira o modelo "${modelo}" em GEMINI_MODELO.`);
-      if (r.status === 401 || r.status === 403) throw new ErroIa('O Gemini recusou a chave GEMINI_API_KEY.', 503);
+      const corpo = await r.text();
+      console.error('Gemini', r.status, corpo.slice(0, 500));
+      // A mensagem do Google ajuda a saber o que mudar (modelo descontinuado, campo recusado...).
+      let motivo = '';
+      try { motivo = String((JSON.parse(corpo) as { error?: { message?: unknown } }).error?.message ?? '').slice(0, 200); } catch { /* sem JSON */ }
+      const doGoogle = motivo ? ` O Google disse: "${motivo}"` : '';
+      if (r.status === 400 || r.status === 404) throw new ErroIa(`O Gemini recusou o pedido (${r.status}). Confira o modelo "${modelo}" em GEMINI_MODELO.${doGoogle}`);
+      if (r.status === 401 || r.status === 403) throw new ErroIa(`O Gemini recusou a chave GEMINI_API_KEY.${doGoogle}`, 503);
       if (r.status === 429) throw new ErroIa('O Gemini está sem cota agora. Tente daqui a pouco.');
       throw new ErroIa(`O Gemini respondeu com erro (${r.status}). Tente de novo.`);
     }

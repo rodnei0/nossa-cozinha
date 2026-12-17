@@ -39,7 +39,7 @@ A migração `0002_semana.sql` cria as tabelas `passos`, `semanas`, `refeicoes` 
 
 1. Crie a chave em [Google AI Studio](https://aistudio.google.com/apikey) (botão *Create API key*).
 2. No painel da Cloudflare: Workers & Pages → Worker `nossa-cozinha` → Settings → Variables and Secrets → Add → tipo **Secret**, nome `GEMINI_API_KEY`, valor a chave. Salve (o Worker reinicia sozinho).
-3. O modelo fica em `GEMINI_MODELO` no `wrangler.jsonc` (hoje `gemini-4-argon`). Para ver os modelos que a sua chave enxerga, abra `https://cozinha.rodnei.dev/api/ia/modelos` logado. Para trocar, mude o `wrangler.jsonc` num PR.
+3. O modelo fica em `GEMINI_MODELO` no `wrangler.jsonc` (hoje `gemini-4-neon`; o `gemini-4-argon` foi descontinuado pelo Google). Para ver os modelos que a sua chave enxerga, abra `https://cozinha.rodnei.dev/api/ia/modelos` logado. Para trocar, mude o `wrangler.jsonc` num PR.
 
 No computador, ponha `GEMINI_API_KEY=...` no `.dev.vars` (que não vai para o Git).
 
