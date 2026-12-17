@@ -4,12 +4,12 @@ import { FILTRO_VAZIO, filtra, ordena } from './filtros.js';
 
 const r = (nome: string, extra: Partial<Receita> = {}): Receita => ({
   id: nome.length, nome, tipo: 'prato', refeicao: 'almoco', lactose: 'sem', congela: 'sim',
-  congelaNota: null, prazoMeses: 2, finalizacao: 'Micro-ondas', favorita: false, itens: [], ...extra,
+  congelaNota: null, prazoMeses: 2, finalizacao: 'Micro-ondas', favorita: false, papel: null, arquivada: false, itens: [], passos: [], ...extra,
 });
 
 const LISTA = [
-  r('Strogonoff de frango', { lactose: 'troca', itens: [{ ingredienteId: 1, nome: 'Creme de leite', lactose: 'troca', quantidade: null, unidade: null }] }),
-  r('Escondidinho', { itens: [{ ingredienteId: 2, nome: 'Abóbora cabotiá', lactose: 'sem', quantidade: null, unidade: null }] }),
+  r('Strogonoff de frango', { lactose: 'troca', itens: [{ ingredienteId: 1, nome: 'Creme de leite', lactose: 'troca', secao: 'laticinios', bloqueado: false, quantidade: null, unidade: null }] }),
+  r('Escondidinho', { itens: [{ ingredienteId: 2, nome: 'Abóbora cabotiá', lactose: 'sem', secao: 'hortifruti', bloqueado: false, quantidade: null, unidade: null }] }),
   r('Salada simples', { tipo: 'salada', congela: 'nao' }),
   r('Cookie de chocolate', { tipo: 'doce', favorita: true }),
 ];

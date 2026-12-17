@@ -20,6 +20,33 @@ export type Secao = (typeof SECOES)[number];
 export const LOJAS = ['supermercado', 'atacarejo'] as const;
 export type Loja = (typeof LOJAS)[number];
 
+/** Onde cada passo do preparo acontece. Base do roteiro do domingo. */
+export const EQUIPAMENTOS = ['pressao', 'airfryer', 'fogao', 'forno', 'nenhum'] as const;
+export type Equipamento = (typeof EQUIPAMENTOS)[number];
+
+/** O lugar de uma base no prato do almoço (arroz + feijão + proteína + legume). */
+export const PAPEIS = ['carboidrato', 'leguminosa', 'proteina', 'legume'] as const;
+export type Papel = (typeof PAPEIS)[number];
+
+/** Unidades sugeridas na tela. A lista de compras soma por ingrediente e unidade. */
+export const UNIDADES = ['g', 'ml', 'un', 'dente', 'fatia'] as const;
+
+export const MOMENTOS = ['almoco', 'janta'] as const;
+export type Momento = (typeof MOMENTOS)[number];
+
+/** Para quem é a refeição. Numa célula da semana há uma "ambos" ou uma de cada pessoa. */
+export const PESSOAS = ['ambos', 'rodnei', 'erika'] as const;
+export type Pessoa = (typeof PESSOAS)[number];
+export type Morador = Exclude<Pessoa, 'ambos'>;
+export const MORADORES: readonly Morador[] = ['rodnei', 'erika'];
+
+export const STATUS_SEMANA = ['rascunho', 'aprovada', 'preparada', 'encerrada'] as const;
+export type StatusSemana = (typeof STATUS_SEMANA)[number];
+
+/** Dias da grade: 1 = segunda ... 5 = sexta. */
+export const DIAS = [1, 2, 3, 4, 5] as const;
+export type Dia = (typeof DIAS)[number];
+
 export interface Eu {
   id: string;
   nome: string;
@@ -37,13 +64,23 @@ export interface Ingrediente {
   bloqueado: boolean;
 }
 
-/** Ingrediente dentro de uma receita. A quantidade chega na entrega 2. */
+/** Ingrediente dentro de uma receita, com a quantidade por porção (uma pessoa, uma refeição). */
 export interface ItemDaReceita {
   ingredienteId: number;
   nome: string;
   lactose: Lactose;
+  secao: Secao;
+  bloqueado: boolean;
   quantidade: number | null;
   unidade: string | null;
+}
+
+export interface Passo {
+  texto: string;
+  equipamento: Equipamento;
+  minutos: number;
+  /** Roda sozinho (pressão, airfryer, forno) enquanto se faz outra coisa. */
+  podeParalelo: boolean;
 }
 
 export interface Receita {
@@ -60,7 +97,11 @@ export interface Receita {
   /** Como esquentar ou servir (ex.: "Panela, juntando o creme"). */
   finalizacao: string;
   favorita: boolean;
+  /** Só nas bases: carboidrato, leguminosa, proteína ou legume. */
+  papel: Papel | null;
+  arquivada: boolean;
   itens: ItemDaReceita[];
+  passos: Passo[];
 }
 
 /** O que a tela manda para criar ou mudar uma receita. */
@@ -74,7 +115,10 @@ export interface ReceitaNova {
   prazoMeses: number | null;
   finalizacao: string;
   favorita: boolean;
+  papel: Papel | null;
   itens: { ingredienteId: number; quantidade: number | null; unidade: string | null }[];
+  /** null = manter os passos que já existem. */
+  passos: Passo[] | null;
 }
 
 export interface IngredienteNovo {
@@ -108,3 +152,85 @@ export const NOMES_SECAO: Record<Secao, string> = {
 };
 
 export const NOMES_LOJA: Record<Loja, string> = { supermercado: 'Supermercado', atacarejo: 'Atacarejo' };
+
+export const NOMES_EQUIPAMENTO: Record<Equipamento, string> = {
+  pressao: 'Pressão', airfryer: 'Airfryer', fogao: 'Fogão', forno: 'Forno', nenhum: 'Bancada',
+};
+
+export const NOMES_PAPEL: Record<Papel, string> = {
+  carboidrato: 'Carboidrato', leguminosa: 'Leguminosa', proteina: 'Proteína', legume: 'Legume',
+};
+
+export const NOMES_MOMENTO: Record<Momento, string> = { almoco: 'Almoço', janta: 'Janta' };
+
+export const NOMES_PESSOA: Record<Pessoa, string> = { ambos: 'Os dois', rodnei: 'Rodnei', erika: 'Erika' };
+
+export const NOMES_DIA: Record<Dia, string> = { 1: 'Segunda', 2: 'Terça', 3: 'Quarta', 4: 'Quinta', 5: 'Sexta' };
+
+/** Uma refeição da grade da semana. */
+export interface RefeicaoDaSemana {
+  id: number;
+  dia: Dia;
+  momento: Momento;
+  pessoa: Pessoa;
+  /** Prato do almoço ou lanche da janta; null = almoço montado só com bases. */
+  receitaId: number | null;
+  /** Bases e salada do almoço (arroz, feijão, salada...). */
+  acompanhamentos: number[];
+  fixada: boolean;
+  comidaEm: string | null;
+}
+
+/** O que a tela manda para pôr uma refeição numa célula. */
+export interface RefeicaoNova {
+  dia: Dia;
+  momento: Momento;
+  pessoa: Pessoa;
+  receitaId: number | null;
+  acompanhamentos: number[];
+}
+
+export interface Semana {
+  /** Data da segunda-feira, AAAA-MM-DD. */
+  segunda: string;
+  status: StatusSemana;
+  doceReceitaId: number | null;
+  aprovadaEm: string | null;
+  domingoFeitoEm: string | null;
+  refeicoes: RefeicaoDaSemana[];
+  /** As receitas que a semana usa (inclusive arquivadas), para mostrar e validar. */
+  receitas: Receita[];
+  /** Limite de refeições "contém lactose" por semana de cada morador; null = sem limite. */
+  limites: Record<Morador, number | null>;
+}
+
+export interface ItemDeCompra {
+  id: number;
+  ingredienteId: number | null;
+  /** Nome para mostrar: o do ingrediente (com "zero lactose" quando for o caso) ou o texto do item avulso. */
+  nome: string;
+  quantidade: number | null;
+  unidade: string | null;
+  secao: Secao;
+  loja: Loja;
+  zeroLactose: boolean;
+  comprado: boolean;
+  /** Nomes das receitas de onde o item veio; vazio no item avulso. */
+  receitas: string[];
+  avulso: boolean;
+}
+
+export interface ItemAvulso {
+  texto: string;
+  loja: Loja;
+  secao: Secao;
+}
+
+/** Resposta de GET /api/hoje. */
+export interface Hoje {
+  /** AAAA-MM-DD no fuso da casa. */
+  data: string;
+  semana: Semana;
+  /** Semanas seguidas com o domingo feito (conta a partir da última). */
+  sequencia: number;
+}

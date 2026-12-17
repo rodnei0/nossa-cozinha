@@ -7,10 +7,14 @@ import type { Eu } from '../../comum/tipos.js';
 import { ErroDaApi, api } from './api.js';
 import { estado } from './estado.js';
 import { html, icone, type Icone } from './html.js';
+import { telaCompras } from './telas/compras.js';
+import { telaEmBreve } from './telas/embreve.js';
 import { telaGuia } from './telas/guia.js';
+import { telaHoje } from './telas/hoje.js';
 import { telaIngredientes } from './telas/ingredientes.js';
 import { telaEditarReceita, telaReceita } from './telas/receita.js';
 import { telaReceitas } from './telas/receitas.js';
+import { telaCelula, telaDoce, telaSemana } from './telas/semana.js';
 
 const tela = document.getElementById('tela')!;
 const nav = document.getElementById('navegacao')!;
@@ -18,19 +22,34 @@ const nav = document.getElementById('navegacao')!;
 /** Uma tela desenha dentro de `alvo`, que é novo a cada navegação (os ouvintes não se acumulam). */
 export type Tela = (alvo: HTMLElement, params: string[]) => Promise<void>;
 
+const DATA = '(\\d{4}-\\d{2}-\\d{2})';
+const rota = (padrao: string) => new RegExp(`^#/${padrao}$`);
+
+/** [rota, tela, aba da barra de baixo acesa] — Receitas, Ingredientes e Guia ficam sob Semana. */
 const ROTAS: [RegExp, Tela, string][] = [
-  [/^#\/receitas\/nova$/, telaEditarReceita, 'receitas'],
-  [/^#\/receitas\/(\d+)\/editar$/, telaEditarReceita, 'receitas'],
-  [/^#\/receitas\/(\d+)$/, telaReceita, 'receitas'],
-  [/^#\/ingredientes$/, telaIngredientes, 'ingredientes'],
-  [/^#\/guia$/, telaGuia, 'guia'],
-  [/^#\/receitas$/, telaReceitas, 'receitas'],
+  [rota('hoje'), telaHoje, 'hoje'],
+  [rota('semana'), telaSemana, 'semana'],
+  [rota(`semana/${DATA}`), telaSemana, 'semana'],
+  [rota(`semana/${DATA}/doce`), telaDoce, 'semana'],
+  [rota(`semana/${DATA}/([1-5])/(almoco|janta)`), telaCelula, 'semana'],
+  [rota('compras'), telaCompras, 'compras'],
+  [rota(`compras/${DATA}`), telaCompras, 'compras'],
+  [rota('domingo'), telaEmBreve('domingo'), 'domingo'],
+  [rota('congelador'), telaEmBreve('congelador'), 'congelador'],
+  [rota('receitas/nova'), telaEditarReceita, 'semana'],
+  [rota('receitas/(\\d+)/editar'), telaEditarReceita, 'semana'],
+  [rota('receitas/(\\d+)'), telaReceita, 'semana'],
+  [rota('ingredientes'), telaIngredientes, 'semana'],
+  [rota('guia'), telaGuia, 'semana'],
+  [rota('receitas'), telaReceitas, 'semana'],
 ];
 
 const ABAS: [string, string, Icone][] = [
-  ['receitas', 'Receitas', 'livro'],
-  ['ingredientes', 'Ingredientes', 'cesta'],
-  ['guia', 'Guia', 'floco'],
+  ['hoje', 'Hoje', 'sol'],
+  ['semana', 'Semana', 'calendario'],
+  ['compras', 'Compras', 'cesta'],
+  ['domingo', 'Domingo', 'panela'],
+  ['congelador', 'Congelador', 'floco'],
 ];
 
 function desenhaNav(atual: string): void {
@@ -41,10 +60,10 @@ function desenhaNav(atual: string): void {
 let navegacao = 0;
 async function navega(): Promise<void> {
   const minha = ++navegacao;
-  const hash = location.hash || '#/receitas';
-  const rota = ROTAS.find(([re]) => re.test(hash));
-  if (!rota) { location.replace('#/receitas'); return; }
-  const [re, desenha, aba] = rota;
+  const hash = location.hash || '#/hoje';
+  const achada = ROTAS.find(([re]) => re.test(hash));
+  if (!achada) { location.replace('#/hoje'); return; }
+  const [re, desenha, aba] = achada;
   desenhaNav(aba);
   const alvo = document.createElement('div');
   alvo.style.display = 'contents';

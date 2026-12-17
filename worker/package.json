@@ -8,7 +8,8 @@
     "test": "vitest run",
     "db:gerar": "drizzle-kit generate",
     "db:local": "wrangler d1 migrations apply nossa-cozinha --local --config ../wrangler.jsonc",
-    "semente": "tsx scripts/semente-sql.ts"
+    "semente": "tsx scripts/semente-sql.ts",
+    "preparo": "tsx scripts/preparo-sql.ts"
   },
   "dependencies": {
     "drizzle-orm": "0.45.4",

@@ -8,11 +8,13 @@ import {
 } from './cardapio.js';
 import { conectar, type Db } from './db/index.js';
 import { moradores } from './db/schema.js';
+import {
+  LIMITE_INICIAL, aprovarSemana, apagarAvulso, criarAvulso, definirDoce, lerAvulso, lerHoje, lerRefeicaoNova, lerSegunda,
+  lerSemana, listarCompras, marcarComida, marcarComprado, publica, reabrirSemana, salvarRefeicao, tirarRefeicao,
+} from './semana.js';
+import type { Dia } from '../../comum/tipos.js';
 
 type Contexto = { Bindings: Ambiente; Variables: { db: Db; morador: Morador } };
-
-/** Limite inicial de refeições "contém lactose" por semana. Depois de criado, vale o do banco. */
-const LIMITE_INICIAL: Record<string, number> = { rodnei: 1 };
 
 /** Moradores já gravados neste isolate, por banco: o insert roda só no primeiro pedido de cada um. */
 const jaGravados = new WeakMap<D1Database, Set<string>>();
@@ -109,5 +111,59 @@ app.patch('/receitas/:id/favorita', async (c) => {
 app.delete('/receitas/:id', async (c) => {
   const id = idDe(c.req.param('id'));
   if (!id || !(await arquivarReceita(c.var.db, id))) return c.json({ erro: 'Receita não encontrada.' }, 404);
+  return c.body(null, 204);
+});
+
+/* ---------- semana ---------- */
+
+app.get('/hoje', async (c) => c.json(await lerHoje(c.var.db, c.env.FUSO ?? 'America/Cuiaba', new Date())));
+
+app.get('/semanas/:segunda', async (c) => c.json(publica(await lerSemana(c.var.db, lerSegunda(c.req.param('segunda'))))));
+
+app.put('/semanas/:segunda/refeicoes', async (c) =>
+  c.json(await salvarRefeicao(c.var.db, lerSegunda(c.req.param('segunda')), lerRefeicaoNova(await corpo(c)))));
+
+app.delete('/semanas/:segunda/refeicoes/:dia/:momento/:pessoa', async (c) => {
+  const dia = Number(c.req.param('dia'));
+  if (![1, 2, 3, 4, 5].includes(dia)) return c.json({ erro: 'Dia inválido.' }, 400);
+  return c.json(await tirarRefeicao(c.var.db, lerSegunda(c.req.param('segunda')), dia as Dia, c.req.param('momento'), c.req.param('pessoa')));
+});
+
+app.put('/semanas/:segunda/doce', async (c) => {
+  const id = ((await corpo(c)) as { receitaId?: unknown } | null)?.receitaId ?? null;
+  if (id !== null && !Number.isInteger(id)) return c.json({ erro: 'Receita inválida.' }, 400);
+  return c.json(await definirDoce(c.var.db, lerSegunda(c.req.param('segunda')), id as number | null));
+});
+
+app.post('/semanas/:segunda/aprovar', async (c) => c.json(await aprovarSemana(c.var.db, lerSegunda(c.req.param('segunda')), new Date())));
+
+app.post('/semanas/:segunda/reabrir', async (c) => c.json(await reabrirSemana(c.var.db, lerSegunda(c.req.param('segunda')))));
+
+app.patch('/refeicoes/:id/comida', async (c) => {
+  const id = idDe(c.req.param('id'));
+  const comida = ((await corpo(c)) as { comida?: unknown } | null)?.comida;
+  if (typeof comida !== 'boolean') return c.json({ erro: 'Diga se foi comida.' }, 400);
+  if (!id || !(await marcarComida(c.var.db, id, comida, new Date()))) return c.json({ erro: 'Refeição não encontrada.' }, 404);
+  return c.body(null, 204);
+});
+
+/* ---------- compras ---------- */
+
+app.get('/semanas/:segunda/compras', async (c) => c.json(await listarCompras(c.var.db, lerSegunda(c.req.param('segunda')))));
+
+app.post('/semanas/:segunda/compras', async (c) =>
+  c.json(await criarAvulso(c.var.db, lerSegunda(c.req.param('segunda')), lerAvulso(await corpo(c))), 201));
+
+app.patch('/compras/:id', async (c) => {
+  const id = idDe(c.req.param('id'));
+  const comprado = ((await corpo(c)) as { comprado?: unknown } | null)?.comprado;
+  if (typeof comprado !== 'boolean') return c.json({ erro: 'Diga se foi comprado.' }, 400);
+  if (!id || !(await marcarComprado(c.var.db, id, comprado))) return c.json({ erro: 'Item não encontrado.' }, 404);
+  return c.body(null, 204);
+});
+
+app.delete('/compras/:id', async (c) => {
+  const id = idDe(c.req.param('id'));
+  if (!id || !(await apagarAvulso(c.var.db, id))) return c.json({ erro: 'Item avulso não encontrado.' }, 404);
   return c.body(null, 204);
 });
