@@ -36,7 +36,7 @@
   //   npx wrangler secret put MORADORES   → rodnei=email@gmail.com,erika=outro@gmail.com
   "vars": {
     "TEAM_DOMAIN": "bitter-rice-980e.cloudflareaccess.com",
-    "POLICY_AUD": "",
+    "POLICY_AUD": "0d4889cfb1d7d29cec32fc22ea68abb51413d495ed7c4a009640bdd058877f7a",
     "FUSO": "America/Cuiaba"
   }
 }
