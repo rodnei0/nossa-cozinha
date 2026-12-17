@@ -4,6 +4,7 @@ import { lactoseNaSemana, quemCome } from '../../../comum/regras.js';
 import { MOMENTOS, NOMES_MOMENTO, type Hoje, type RefeicaoDaSemana } from '../../../comum/tipos.js';
 import { api } from '../api.js';
 import { estado, guardaHoje } from '../estado.js';
+import { comUnidade } from '../domingo-tela.js';
 import { html, icone, type Html } from '../html.js';
 import { daCelula, porId, resumoDaRefeicao, textoLactose } from '../semana-tela.js';
 import { etiquetaLactose, mostraErro, redesenha } from './comum.js';
@@ -54,8 +55,9 @@ export async function telaHoje(alvo: HTMLElement): Promise<void> {
         <p class="sobre" style="font-weight:500">A lista da próxima semana está em Compras, separada por supermercado e atacarejo.</p>
         <a class="botao" href="#/compras/${proximaSegunda(h.data)}">Abrir a lista</a></section>`
     : html`<section class="cartao"><h2 style="font-size:18px;font-weight:800">Domingo é dia de preparo</h2>
-        <p class="sobre" style="font-weight:500">O cardápio da semana que vem está pronto para conferir.</p>
-        <a class="botao" href="#/semana/${proximaSegunda(h.data)}">Ver o cardápio</a></section>`) : '';
+        <p class="sobre" style="font-weight:500">O roteiro sai do cardápio aprovado da semana que vem.</p>
+        <a class="botao" href="#/domingo">Abrir o roteiro</a>
+        <a class="botao claro" href="#/semana/${proximaSegunda(h.data)}">Ver o cardápio</a></section>`) : '';
 
   alvo.innerHTML = html`
     <header class="topo">
@@ -69,6 +71,8 @@ export async function telaHoje(alvo: HTMLElement): Promise<void> {
       <div class="numero"><p class="rotulo">Sequência</p><p class="valor">${textoSequencia(h.sequencia)}</p></div>
       <div class="numero"><p class="rotulo">Lactose na semana</p><p class="valor">${textoLactose(lactose.rodnei, s.limites.rodnei)}</p></div>
     </div>
+    ${h.descongelar.length ? html`<section class="aviso info"><strong>Hoje à noite, passe para a geladeira</strong> (para amanhã):<br>
+      ${h.descongelar.map((x, n) => html`${n ? ', ' : ''}${x.nome} (${comUnidade(x.quantidade, x.unidade)})`)}.</section>` : ''}
     ${fimDeSemana}
     ${dia && doDia.flat().length === 0 ? html`<div class="aviso info">Nada no cardápio de hoje. <a href="#/semana/${s.segunda}">Montar a semana</a></div>` : ''}
     ${doDia}

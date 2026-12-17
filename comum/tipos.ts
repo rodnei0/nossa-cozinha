@@ -233,4 +233,80 @@ export interface Hoje {
   semana: Semana;
   /** Semanas seguidas com o domingo feito (conta a partir da última). */
   sequencia: number;
+  /** Para as refeições de amanhã: o que sai do congelador hoje à noite. */
+  descongelar: Descongelar[];
 }
+
+/** Receita nova que a IA propôs, esperando aprovação na tela. */
+export interface Proposta {
+  id: number;
+  receita: ReceitaNova;
+  /** Por que a IA sugeriu. */
+  motivo: string | null;
+}
+
+/** Resposta de "Sugerir de novo" e do pedido livre. */
+export interface Sugestao {
+  semana: Semana;
+  explicacao: string;
+  /** Receitas novas que entraram na fila de aprovação. */
+  propostas: number;
+}
+
+/** Uma troca sugerida pela IA para uma célula. */
+export interface Alternativa {
+  refeicao: RefeicaoNova;
+  motivo: string;
+}
+
+export const UNIDADES_PORCAO = ['cubo', 'pote', 'saco', 'fatia', 'unidade'] as const;
+export type UnidadePorcao = (typeof UNIDADES_PORCAO)[number];
+export const LOCAIS = ['congelador', 'geladeira'] as const;
+export type Local = (typeof LOCAIS)[number];
+
+/** Um passo do roteiro do domingo. */
+export interface PassoDoRoteiro {
+  id: number;
+  posicao: number;
+  receitaId: number;
+  receita: string;
+  texto: string;
+  equipamento: Equipamento;
+  minutos: number;
+  podeParalelo: boolean;
+  inicioEm: string | null;
+  fimEm: string | null;
+  feitoEm: string | null;
+}
+
+export interface PorcaoPrevista { receitaId: number; nome: string; quantidade: number; unidade: UnidadePorcao; local: Local }
+
+export interface Domingo {
+  segunda: string;
+  status: StatusSemana;
+  domingoFeitoEm: string | null;
+  passos: PassoDoRoteiro[];
+  /** O que entra no estoque ao finalizar. */
+  porcoes: PorcaoPrevista[];
+  /** Duração prevista do roteiro, em minutos. */
+  minutosPrevistos: number;
+}
+
+/** Um lote do estoque. */
+export interface Lote {
+  id: number;
+  receitaId: number;
+  nome: string;
+  tipo: TipoDeReceita;
+  papel: Papel | null;
+  finalizacao: string | null;
+  congelaNota: string | null;
+  quantidade: number;
+  unidade: UnidadePorcao;
+  feitaEm: string;
+  venceEm: string | null;
+  local: Local;
+}
+
+/** O que passar do congelador para a geladeira hoje à noite. */
+export interface Descongelar { receitaId: number; nome: string; quantidade: number; unidade: UnidadePorcao }

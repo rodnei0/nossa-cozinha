@@ -8,11 +8,13 @@ import { ErroDaApi, api } from './api.js';
 import { estado } from './estado.js';
 import { html, icone, type Icone } from './html.js';
 import { telaCompras } from './telas/compras.js';
-import { telaEmBreve } from './telas/embreve.js';
+import { telaCongelador, telaMontar } from './telas/congelador.js';
+import { telaDomingo } from './telas/domingo.js';
 import { telaGuia } from './telas/guia.js';
 import { telaHoje } from './telas/hoje.js';
 import { telaIngredientes } from './telas/ingredientes.js';
 import { telaEditarReceita, telaReceita } from './telas/receita.js';
+import { telaPropostas } from './telas/propostas.js';
 import { telaReceitas } from './telas/receitas.js';
 import { telaCelula, telaDoce, telaSemana } from './telas/semana.js';
 
@@ -32,10 +34,13 @@ const ROTAS: [RegExp, Tela, string][] = [
   [rota(`semana/${DATA}`), telaSemana, 'semana'],
   [rota(`semana/${DATA}/doce`), telaDoce, 'semana'],
   [rota(`semana/${DATA}/([1-5])/(almoco|janta)`), telaCelula, 'semana'],
+  [rota('propostas'), telaPropostas, 'semana'],
   [rota('compras'), telaCompras, 'compras'],
   [rota(`compras/${DATA}`), telaCompras, 'compras'],
-  [rota('domingo'), telaEmBreve('domingo'), 'domingo'],
-  [rota('congelador'), telaEmBreve('congelador'), 'congelador'],
+  [rota('domingo'), telaDomingo, 'domingo'],
+  [rota(`domingo/${DATA}`), telaDomingo, 'domingo'],
+  [rota('congelador'), telaCongelador, 'congelador'],
+  [rota('congelador/montar'), telaMontar, 'congelador'],
   [rota('receitas/nova'), telaEditarReceita, 'semana'],
   [rota('receitas/(\\d+)/editar'), telaEditarReceita, 'semana'],
   [rota('receitas/(\\d+)'), telaReceita, 'semana'],

@@ -112,3 +112,52 @@ export const compras = sqliteTable('compras', {
   comprado: integer('comprado', { mode: 'boolean' }).notNull().default(false),
   receitas: text('receitas').notNull().default('[]'),
 });
+
+/**
+ * Receitas novas que a IA propôs. Só viram receita depois de aprovadas na tela.
+ * `dados` é a ReceitaNova (JSON) já com os ids dos ingredientes.
+ */
+export const propostas = sqliteTable('propostas', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  dados: text('dados').notNull(),
+  motivo: text('motivo'),
+  criadaEm: text('criada_em').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+/** Roteiro do domingo: os passos das receitas da semana, na ordem de fazer. Criado ao abrir o roteiro. */
+export const roteiro = sqliteTable('roteiro', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  semanaId: integer('semana_id').notNull().references(() => semanas.id, { onDelete: 'cascade' }),
+  posicao: integer('posicao').notNull(),
+  receitaId: integer('receita_id').notNull().references(() => receitas.id),
+  texto: text('texto').notNull(),
+  equipamento: text('equipamento').notNull(),
+  minutos: integer('minutos').notNull(),
+  podeParalelo: integer('pode_paralelo', { mode: 'boolean' }).notNull().default(false),
+  /** Timer: quando começou e quando termina (ISO). */
+  inicioEm: text('inicio_em'),
+  fimEm: text('fim_em'),
+  feitoEm: text('feito_em'),
+}, (t) => [uniqueIndex('roteiro_semana_posicao').on(t.semanaId, t.posicao)]);
+
+/** Estoque: um lote de porções de uma receita. `quantidade` é o que sobra. */
+export const porcoes = sqliteTable('porcoes', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  receitaId: integer('receita_id').notNull().references(() => receitas.id),
+  semanaId: integer('semana_id').references(() => semanas.id, { onDelete: 'set null' }),
+  quantidade: integer('quantidade').notNull(),
+  unidade: text('unidade').notNull(),
+  feitaEm: text('feita_em').notNull(),
+  venceEm: text('vence_em'),
+  local: text('local').notNull().default('congelador'),
+  status: text('status').notNull().default('ativa'),
+});
+
+/** De que lote saiu cada porção comida: desfazer o "comido" devolve ao estoque. */
+export const baixas = sqliteTable('baixas', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  refeicaoId: integer('refeicao_id').references(() => refeicoes.id, { onDelete: 'cascade' }),
+  porcaoId: integer('porcao_id').notNull().references(() => porcoes.id, { onDelete: 'cascade' }),
+  quantidade: integer('quantidade').notNull(),
+  em: text('em').notNull(),
+});
